@@ -425,3 +425,54 @@ class EmployeeScheduleHistoryTests(TestCase):
   denied=self.client.get(f"/api/companies/{self.company.id}/employees/{foreign.id}/schedule-history/")
   self.assertEqual(denied.status_code,200)
   self.assertEqual(denied.data,[])
+
+
+
+class EmployeeMonthlyAttendanceDetailTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Espelho",document="55666777000180")
+  self.user=User.objects.create_user(username="rh-espelho",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="ESP-01",full_name="Pessoa Espelho",daily_work_minutes=480)
+  self.client=APIClient()
+  self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/employees/{self.employee.id}/attendance/monthly-detail/?month=2026-11"
+ def test_detail_lists_daily_marks_and_monthly_totals(self):
+  from .models import TimeEntry,TimeBankAdjustment
+  for event,at in [("clock_in","2026-11-06T08:20:00-04:00"),("break_start","2026-11-06T12:00:00-04:00"),("break_end","2026-11-06T13:00:00-04:00"),("clock_out","2026-11-06T18:20:00-04:00")]:
+   TimeEntry.objects.create(company=self.company,employee=self.employee,event_type=event,occurred_at=at)
+  TimeBankAdjustment.objects.create(company=self.company,employee=self.employee,adjustment_date="2026-11-06",minutes=30,reason="Ajuste conferido",created_by=self.user)
+  response=self.client.get(self.url)
+  self.assertEqual(response.status_code,200)
+  day=next(row for row in response.data["days"] if row["date"]=="2026-11-06")
+  self.assertEqual(day["worked_minutes"],540)
+  self.assertEqual(day["delay_minutes"],10)
+  self.assertEqual(day["overtime_minutes"],60)
+  self.assertEqual(day["adjustment_minutes"],30)
+  self.assertEqual(response.data["totals"]["bank_balance_minutes"],90)
+  self.assertEqual(len(response.data["days"]),30)
+ def test_incomplete_and_no_punch_days_are_distinguished(self):
+  from .models import TimeEntry
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type="clock_in",occurred_at="2026-11-06T09:00:00-04:00")
+  response=self.client.get(self.url)
+  days={row["date"]:row for row in response.data["days"]}
+  self.assertEqual(days["2026-11-06"]["status"],"Incompleto")
+  self.assertEqual(days["2026-11-06"]["delay_minutes"],0)
+  self.assertEqual(days["2026-11-09"]["status"],"Sem marcações")
+ def test_detail_does_not_expose_another_company_employee(self):
+  other=Company.objects.create(name="Outra Empresa Espelho",document="55666777000181")
+  foreign=Employee.objects.create(company=other,employee_number="EXT-01",full_name="Pessoa Externa")
+  response=self.client.get(f"/api/companies/{self.company.id}/employees/{foreign.id}/attendance/monthly-detail/?month=2026-11")
+  self.assertEqual(response.status_code,404)
+ def test_overnight_clock_out_is_listed_on_shift_start_date(self):
+  from .models import TimeEntry,WorkSchedule
+  schedule=WorkSchedule.objects.create(company=self.company,name="Noturno espelho",start_time="19:00",end_time="07:00",daily_work_minutes=720)
+  self.employee.work_schedule=schedule
+  self.employee.save(update_fields=["work_schedule"])
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type="clock_in",occurred_at="2026-11-06T19:00:00-04:00")
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type="clock_out",occurred_at="2026-11-07T07:00:00-04:00")
+  response=self.client.get(self.url)
+  days={row["date"]:row for row in response.data["days"]}
+  self.assertEqual(days["2026-11-06"]["worked_minutes"],720)
+  self.assertEqual(days["2026-11-06"]["status"],"Completo")
+  self.assertEqual(days["2026-11-07"]["status"],"Folga programada")
