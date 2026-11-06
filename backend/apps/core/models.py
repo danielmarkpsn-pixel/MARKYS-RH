@@ -221,3 +221,22 @@ class AuditEvent(models.Model):
   ordering=["-created_at","-id"]
  def __str__(self):
   return f"{self.company.name} - {self.description} - {self.created_at}"
+
+
+class HRNotification(models.Model):
+ company=models.ForeignKey(Company,on_delete=models.CASCADE,related_name="hr_notifications")
+ employee=models.ForeignKey(Employee,on_delete=models.SET_NULL,null=True,blank=True,related_name="hr_notifications")
+ category=models.CharField(max_length=40)
+ unique_key=models.CharField(max_length=180)
+ title=models.CharField(max_length=180)
+ message=models.CharField(max_length=500)
+ target_date=models.DateField(null=True,blank=True)
+ is_read=models.BooleanField(default=False)
+ is_active=models.BooleanField(default=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["is_read","target_date","-created_at"]
+  constraints=[models.UniqueConstraint(fields=["company","unique_key"],name="uniq_hr_notification_company_key")]
+  indexes=[models.Index(fields=["company","is_active","is_read"])]
+ def __str__(self): return f"{self.title} - {self.company.name}"
