@@ -66,6 +66,21 @@ class LeaveRecordTests(TestCase):
   self.assertEqual(response.status_code,201)
   self.assertEqual(response.data["duration_days"],15)
   self.assertEqual(LeaveRecord.objects.get().company_id,self.company.id)
+ def test_employee_leave_history_returns_only_selected_employee_records(self):
+  LeaveRecord.objects.create(company=self.company,employee=self.employee,kind="vacation",start_date="2026-12-01",end_date="2026-12-15",status="completed")
+  other=Employee.objects.create(company=self.company,employee_number="F-002",full_name="Outro Colaborador")
+  LeaveRecord.objects.create(company=self.company,employee=other,kind="medical_leave",start_date="2026-12-20",end_date="2026-12-21",status="completed")
+  response=self.client.get(f"/api/companies/{self.company.id}/employees/{self.employee.id}/leave-history/")
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(len(response.data),1)
+  self.assertEqual(response.data[0]["employee"],self.employee.id)
+
+ def test_employee_leave_history_does_not_expose_other_company_records(self):
+  other_company=Company.objects.create(name="Outra Empresa",document="99888777000166")
+  other_employee=Employee.objects.create(company=other_company,employee_number="F-003",full_name="Pessoa Externa")
+  response=self.client.get(f"/api/companies/{self.company.id}/employees/{other_employee.id}/leave-history/")
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.data,[])
  def test_end_date_cannot_be_before_start_date(self):
   response=self.client.post(self.url,self.payload(end_date="2026-11-30"),format="json")
   self.assertEqual(response.status_code,400)
