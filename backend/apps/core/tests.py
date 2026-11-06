@@ -2,7 +2,7 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee
+from .models import Company,CompanyMembership,Employee,LeaveRecord
 
 User=get_user_model()
 
@@ -46,3 +46,38 @@ class CompanyRegistrationTests(TestCase):
   self.assertEqual(company.plan_code,"starter")
   self.assertEqual(company.active_employee_limit,100)
   self.assertEqual(membership.role,CompanyMembership.Role.OWNER)
+
+
+class LeaveRecordTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Férias",document="11222333000181")
+  self.user=User.objects.create_user(username="rh-ferias",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="F-001",full_name="Colaborador Férias")
+  self.client=APIClient()
+  self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/leaves/"
+ def payload(self,**overrides):
+  data={"employee":self.employee.id,"kind":"vacation","start_date":"2026-12-01","end_date":"2026-12-15","status":"requested","notes":"Planejamento anual"}
+  data.update(overrides)
+  return data
+ def test_hr_can_create_leave_record(self):
+  response=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(response.status_code,201)
+  self.assertEqual(response.data["duration_days"],15)
+  self.assertEqual(LeaveRecord.objects.get().company_id,self.company.id)
+ def test_end_date_cannot_be_before_start_date(self):
+  response=self.client.post(self.url,self.payload(end_date="2026-11-30"),format="json")
+  self.assertEqual(response.status_code,400)
+ def test_employee_from_another_company_is_rejected(self):
+  other=Company.objects.create(name="Outra Empresa",document="11222333000182")
+  foreign=Employee.objects.create(company=other,employee_number="X-001",full_name="Pessoa Externa")
+  response=self.client.post(self.url,self.payload(employee=foreign.id),format="json")
+  self.assertEqual(response.status_code,400)
+ def test_company_cannot_list_another_company_leave_records(self):
+  other=Company.objects.create(name="Outra Empresa",document="11222333000182")
+  foreign=Employee.objects.create(company=other,employee_number="X-001",full_name="Pessoa Externa")
+  LeaveRecord.objects.create(company=other,employee=foreign,start_date="2026-12-01",end_date="2026-12-02")
+  response=self.client.get(self.url)
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(len(response.data),0)
