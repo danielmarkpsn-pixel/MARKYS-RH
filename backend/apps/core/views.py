@@ -272,6 +272,12 @@ def attendance_daily_summary(request,company_id):
 def record_employee_schedule(employee,user):
  effective_from=timezone.localdate()
  previous=EmployeeScheduleAssignment.objects.filter(employee=employee,effective_to__isnull=True).order_by("-effective_from").first()
+ if previous and previous.effective_from==effective_from:
+  previous.schedule=employee.work_schedule
+  previous.cycle_anchor=employee.schedule_cycle_anchor
+  previous.assigned_by=user
+  previous.save(update_fields=["schedule","cycle_anchor","assigned_by"])
+  return previous
  if previous and previous.schedule_id==employee.work_schedule_id and previous.cycle_anchor==employee.schedule_cycle_anchor:
   return previous
  if previous:
