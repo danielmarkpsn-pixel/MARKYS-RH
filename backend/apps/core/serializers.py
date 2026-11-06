@@ -105,6 +105,10 @@ class LeaveRecordSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if start and end and end<start:
    raise serializers.ValidationError({"end_date":"A data final não pode ser anterior à data inicial."})
+  vacation_period=attrs.get("vacation_period",getattr(self.instance,"vacation_period",None))
+  kind=attrs.get("kind",getattr(self.instance,"kind",LeaveRecord.Kind.VACATION))
+  if vacation_period and (kind!=LeaveRecord.Kind.VACATION or vacation_period.employee_id!=(employee.id if employee else None)):
+   raise serializers.ValidationError({"vacation_period":"Vincule somente férias ao período aquisitivo do mesmo colaborador."})
   status=attrs.get("status",getattr(self.instance,"status",LeaveRecord.Status.REQUESTED))
   if employee and start and end and status!=LeaveRecord.Status.CANCELLED:
    conflicts=LeaveRecord.objects.filter(employee=employee).exclude(status=LeaveRecord.Status.CANCELLED).filter(start_date__lte=end,end_date__gte=start)
