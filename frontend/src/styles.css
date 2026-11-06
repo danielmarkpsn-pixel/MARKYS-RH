@@ -35,3 +35,26 @@
 .report-filter-summary{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0 14px;color:var(--muted,#667085);font-size:12px;font-weight:600}
 @media(max-width:1000px){.report-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.report-filter-grid{grid-template-columns:1fr}.report-filter-grid button{width:100%}.report-filter-summary{flex-direction:column;gap:5px}}
+
+
+.attendance-report-filters {
+  grid-template-columns: repeat(2, minmax(220px, 1fr));
+  margin: 18px 0;
+}
+.attendance-report-filters select {
+  width: 100%;
+  min-width: 0;
+}
+.attendance-report-totals {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 18px 0;
+}
+.attendance-report-totals .stat-card strong {
+  font-size: clamp(1.1rem, 2vw, 1.65rem);
+}
+@media (max-width: 900px) {
+  .attendance-report-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .attendance-report-filters, .attendance-report-totals { grid-template-columns: 1fr; }
+}
