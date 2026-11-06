@@ -52,6 +52,8 @@ class Employee(models.Model):
  birth_date=models.DateField(null=True,blank=True)
  hire_date=models.DateField(null=True,blank=True)
  weekly_hours=models.DecimalField(max_digits=5,decimal_places=2,default=40)
+ work_schedule=models.ForeignKey("WorkSchedule",on_delete=models.SET_NULL,null=True,blank=True,related_name="employees")
+ schedule_cycle_anchor=models.DateField(null=True,blank=True,help_text="Data de referência para alternância de dias na escala 12x36.")
  work_start_time=models.TimeField(default="08:00")
  daily_work_minutes=models.PositiveSmallIntegerField(default=480)
  tolerance_minutes=models.PositiveSmallIntegerField(default=10)
@@ -130,3 +132,28 @@ class TimeBankAdjustment(models.Model):
  class Meta:
   ordering=["-adjustment_date","employee__full_name"]
  def __str__(self): return f"{self.employee.full_name} - {this.minutes} min - {this.adjustment_date}"
+
+
+class WorkSchedule(models.Model):
+ class ScheduleType(models.TextChoices):
+  FIXED="fixed","Jornada fixa"
+  CUSTOM="custom","Dias personalizados"
+  TWELVE_THIRTY_SIX="12x36","Escala 12x36"
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="work_schedules")
+ name=models.CharField(max_length=120)
+ schedule_type=models.CharField(max_length=10,choices=ScheduleType.choices,default=ScheduleType.FIXED)
+ start_time=models.TimeField(default="08:00")
+ end_time=models.TimeField(default="17:00")
+ break_minutes=models.PositiveSmallIntegerField(default=60)
+ daily_work_minutes=models.PositiveSmallIntegerField(default=480)
+ tolerance_minutes=models.PositiveSmallIntegerField(default=10)
+ weekdays=models.JSONField(default=list,blank=True,help_text="Dias da semana: 0 segunda a 6 domingo.")
+ cycle_work_days=models.PositiveSmallIntegerField(default=1)
+ cycle_rest_days=models.PositiveSmallIntegerField(default=1)
+ is_active=models.BooleanField(default=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["name"]
+  constraints=[models.UniqueConstraint(fields=["company","name"],name="uniq_work_schedule_name_per_company")]
+ def __str__(self): return f"{self.name} ({self.get_schedule_type_display()})"
