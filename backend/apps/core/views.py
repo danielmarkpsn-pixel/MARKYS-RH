@@ -169,6 +169,23 @@ class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
 
 
 
+class EmployeeLeaveHistoryView(generics.ListAPIView):
+ serializer_class=LeaveRecordSerializer
+ permission_classes=[IsAuthenticated]
+ def get_queryset(self):
+  return LeaveRecord.objects.filter(
+   company_id=self.kwargs["company_id"],
+   employee_id=self.kwargs["employee_id"],
+   company__memberships__user=self.request.user,
+   company__memberships__is_active=True,
+   company__status=Company.Status.ACTIVE
+  ).select_related("employee","vacation_period").order_by("-start_date","-created_at").distinct()
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+
+
 class VacationPeriodListCreateView(TenantListCreateView):
  model=VacationPeriod
  serializer_class=VacationPeriodSerializer
