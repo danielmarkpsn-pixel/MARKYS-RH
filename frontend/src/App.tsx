@@ -299,7 +299,7 @@ export default function App() {
         return ["Programação",record.employee_name,record.employee_number,employee?.department_name || "",record.start_date,record.end_date,record.duration_days,"","","","",leaveStatuses.find(x=>x.value===record.status)?.label || record.status];
       })
     ];
-    const csv="\\uFEFF"+rows.map(row=>row.map(escapeCsv).join(";")).join("\\r\\n");
+    const csv="\uFEFF"+rows.map(row=>row.map(escapeCsv).join(";")).join("\r\n");
     const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});
     const url=URL.createObjectURL(blob);
     const link=document.createElement("a");
