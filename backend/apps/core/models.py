@@ -157,3 +157,19 @@ class WorkSchedule(models.Model):
   ordering=["name"]
   constraints=[models.UniqueConstraint(fields=["company","name"],name="uniq_work_schedule_name_per_company")]
  def __str__(self): return f"{self.name} ({self.get_schedule_type_display()})"
+
+
+
+class EmployeeScheduleAssignment(models.Model):
+ employee=models.ForeignKey(Employee,on_delete=models.CASCADE,related_name="schedule_assignments")
+ schedule=models.ForeignKey(WorkSchedule,on_delete=models.SET_NULL,null=True,blank=True,related_name="employee_assignments")
+ effective_from=models.DateField()
+ effective_to=models.DateField(null=True,blank=True)
+ cycle_anchor=models.DateField(null=True,blank=True)
+ assigned_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.SET_NULL,null=True,blank=True,related_name="schedule_assignments_made")
+ created_at=models.DateTimeField(auto_now_add=True)
+ class Meta:
+  ordering=["-effective_from","-created_at"]
+  constraints=[models.UniqueConstraint(fields=["employee","effective_from"],name="uniq_employee_schedule_start")]
+ def __str__(self):
+  return f"{self.employee.full_name} - {self.schedule.name if self.schedule else 'Sem escala'} desde {self.effective_from}"
