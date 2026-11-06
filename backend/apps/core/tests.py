@@ -174,3 +174,42 @@ class TimeBankAndMonthlyReportTests(TestCase):
  def test_zero_adjustment_is_rejected(self):
   response=self.client.post(self.adjustment_url,{"employee":self.employee.id,"adjustment_date":"2026-11-06","minutes":0,"reason":"Ajuste zero"},format="json")
   self.assertEqual(response.status_code,400)
+
+
+class WorkScheduleTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Escalas",document="44555666000180")
+  self.user=User.objects.create_user(username="rh-escala",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.client=APIClient()
+  self.client.force_authenticate(self.user)
+  self.schedules_url=f"/api/companies/{self.company.id}/work-schedules/"
+  self.employee_url=f"/api/companies/{self.company.id}/employees/"
+ def test_hr_can_create_12x36_schedule(self):
+  response=self.client.post(self.schedules_url,{"name":"Plantão 12x36","schedule_type":"12x36","start_time":"07:00","end_time":"19:00","break_minutes":60,"daily_work_minutes":660,"tolerance_minutes":10,"cycle_work_days":1,"cycle_rest_days":1},format="json")
+  self.assertEqual(response.status_code,201)
+  self.assertEqual(response.data["schedule_type"],"12x36")
+ def test_employee_can_be_assigned_to_12x36_schedule_with_anchor(self):
+  from .models import WorkSchedule
+  schedule=WorkSchedule.objects.create(company=self.company,name="Plantão",schedule_type="12x36",start_time="07:00",end_time="19:00",daily_work_minutes=660)
+  response=self.client.post(self.employee_url,{"employee_number":"12-36","full_name":"Pessoa Plantão","hire_date":"2026-01-01","weekly_hours":"36","work_schedule":schedule.id,"schedule_cycle_anchor":"2026-11-06"},format="json")
+  self.assertEqual(response.status_code,201)
+  self.assertEqual(response.data["work_schedule"],schedule.id)
+ def test_12x36_cycle_changes_expected_workdays(self):
+  from .models import WorkSchedule
+  schedule=WorkSchedule.objects.create(company=self.company,name="Ciclo 12x36",schedule_type="12x36",start_time="07:00",end_time="19:00",daily_work_minutes=660)
+  employee=Employee.objects.create(company=self.company,employee_number="C-001",full_name="Pessoa Ciclo",work_schedule=schedule,schedule_cycle_anchor="2026-11-06",daily_work_minutes=480)
+  friday=self.client.get(f"/api/companies/{self.company.id}/attendance/daily-summary/?date=2026-11-06")
+  saturday=self.client.get(f"/api/companies/{self.company.id}/attendance/daily-summary/?date=2026-11-07")
+  self.assertEqual(friday.status_code,200)
+  self.assertEqual(friday.data["employees"][0]["expected_minutes"],660)
+  self.assertTrue(friday.data["employees"][0]["scheduled"])
+  self.assertEqual(saturday.data["employees"][0]["expected_minutes"],0)
+  self.assertFalse(saturday.data["employees"][0]["scheduled"])
+  self.assertEqual(saturday.data["employees"][0]["status"],"Folga programada")
+ def test_foreign_company_schedule_cannot_be_assigned(self):
+  from .models import WorkSchedule
+  other=Company.objects.create(name="Outra Empresa Escalas",document="44555666000181")
+  schedule=WorkSchedule.objects.create(company=other,name="Escala externa")
+  response=self.client.post(self.employee_url,{"employee_number":"EXT","full_name":"Pessoa Externa","hire_date":"2026-01-01","work_schedule":schedule.id},format="json")
+  self.assertEqual(response.status_code,400)
