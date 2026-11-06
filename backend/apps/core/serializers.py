@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment
 
 User=get_user_model()
 
@@ -160,3 +160,15 @@ class WorkScheduleSerializer(serializers.ModelSerializer):
    if work_days<1 or rest_days<1 or work_days>15 or rest_days>15:
     raise serializers.ValidationError({"cycle_work_days":"Informe ciclos entre 1 e 15 dias."})
   return attrs
+
+
+class EmployeeScheduleAssignmentSerializer(serializers.ModelSerializer):
+ schedule_name=serializers.CharField(source="schedule.name",read_only=True,allow_null=True)
+ assigned_by_name=serializers.SerializerMethodField()
+ class Meta:
+  model=EmployeeScheduleAssignment
+  fields=["id","schedule","schedule_name","effective_from","effective_to","cycle_anchor","assigned_by_name","created_at"]
+  read_only_fields=fields
+ def get_assigned_by_name(self,obj):
+  if not obj.assigned_by: return None
+  return obj.assigned_by.get_full_name() or obj.assigned_by.get_username()
