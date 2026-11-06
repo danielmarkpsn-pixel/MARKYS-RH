@@ -113,3 +113,24 @@ class TimeEntryTests(TestCase):
   response=self.client.get(self.url)
   self.assertEqual(response.status_code,200)
   self.assertEqual(len(response.data),0)
+
+
+ def test_daily_summary_calculates_worked_time_delay_and_overtime(self):
+  from .models import TimeEntry
+  for event,at in [("clock_in","2026-11-06T08:20:00-04:00"),("break_start","2026-11-06T12:00:00-04:00"),("break_end","2026-11-06T13:00:00-04:00"),("clock_out","2026-11-06T18:20:00-04:00")]:
+   TimeEntry.objects.create(company=self.company,employee=self.employee,event_type=event,occurred_at=at)
+  response=self.client.get(f"/api/companies/{self.company.id}/attendance/daily-summary/?date=2026-11-06")
+  self.assertEqual(response.status_code,200)
+  row=response.data["employees"][0]
+  self.assertEqual(row["worked_minutes"],600)
+  self.assertEqual(row["delay_minutes"],10)
+  self.assertEqual(row["overtime_minutes"],120)
+ def test_daily_attendance_can_be_closed_once(self):
+  url=f"/api/companies/{self.company.id}/attendance/daily-summary/"
+  response=self.client.post(url,{"date":"2026-11-06","notes":"Conferido pelo RH"},format="json")
+  self.assertEqual(response.status_code,200)
+  self.assertTrue(response.data["closed"])
+  again=self.client.post(url,{"date":"2026-11-06"},format="json")
+  self.assertTrue(again.data["already_closed"])
+  summary=self.client.get(url,{"date":"2026-11-06"})
+  self.assertTrue(summary.data["closed"])
