@@ -191,9 +191,17 @@ class TimeEntryListCreateView(TenantListCreateView):
    raise PermissionDenied("Seu perfil não pode lançar registros de ponto.")
   company=Company.objects.select_for_update().get(pk=membership.company_id)
   occurred_at=serializer.validated_data["occurred_at"]
-  entry_date=timezone.localtime(occurred_at).date() if timezone.is_aware(occurred_at) else occurred_at.date()
-  if AttendanceClosure.objects.filter(company=company,attendance_date=entry_date).exists():
-   raise ValidationError({"date":"A frequência desta data já foi fechada. Não é permitido incluir novas marcações."})
+  employee=serializer.validated_data["employee"]
+  local_entry=timezone.localtime(occurred_at) if timezone.is_aware(occurred_at) else occurred_at
+  entry_date=local_entry.date()
+  closed=AttendanceClosure.objects.filter(company=company,attendance_date=entry_date).exists()
+  previous_day=entry_date-timedelta(days=1)
+  previous_schedule=employee_schedule_for_day(employee,previous_day)
+  belongs_to_previous_shift=bool(previous_schedule and previous_schedule.end_time<=previous_schedule.start_time and local_entry.time()<=previous_schedule.end_time)
+  if belongs_to_previous_shift and AttendanceClosure.objects.filter(company=company,attendance_date=previous_day).exists():
+   closed=True
+  if closed:
+   raise ValidationError({"date":"A frequência da data ou do turno já foi fechada. Não é permitido incluir novas marcações."})
   serializer.save(company=company)
 
 
