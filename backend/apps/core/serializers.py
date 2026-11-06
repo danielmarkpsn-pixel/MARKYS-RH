@@ -156,11 +156,22 @@ class VacationPeriodSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if start and end and end<start:
    raise serializers.ValidationError({"acquisition_end":"O fim do período aquisitivo não pode ser anterior ao início."})
-  if employee and start:
-   conflicts=VacationPeriod.objects.filter(employee=employee,acquisition_start=start)
+  if employee and start and end and end>=start:
+   conflicts=VacationPeriod.objects.filter(employee=employee,acquisition_start__lte=end,acquisition_end__gte=start)
    if self.instance: conflicts=conflicts.exclude(pk=self.instance.pk)
    if conflicts.exists():
-    raise serializers.ValidationError({"acquisition_start":"Já existe um período aquisitivo iniciado nesta data para este colaborador."})
+    raise serializers.ValidationError({"acquisition_start":"Este período aquisitivo se sobrepõe a outro período cadastrado para o colaborador."})
+  if self.instance:
+   allocated=self.instance.leave_records.exclude(status=LeaveRecord.Status.CANCELLED).aggregate(
+    total=__import__("django").db.models.Sum(__import__("django").db.models.ExpressionWrapper(
+     __import__("django").db.models.F("end_date")-__import__("django").db.models.F("start_date"),
+     output_field=__import__("django").db.models.DurationField()
+    ))
+   )["total"]
+   allocated_days=(allocated.days+1) if allocated else 0
+   entitlement=attrs.get("entitlement_days",self.instance.entitlement_days)
+   if allocated_days>entitlement:
+    raise serializers.ValidationError({"entitlement_days":"Os dias de direito não podem ficar abaixo dos dias já reservados ou utilizados."})
   return attrs
 
 
