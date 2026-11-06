@@ -14,6 +14,7 @@ urlpatterns=[
  path("companies/<int:company_id>/time-entries/",TimeEntryListCreateView.as_view()),
  path("companies/<int:company_id>/attendance/daily-summary/",attendance_daily_summary),
  path("companies/<int:company_id>/attendance/monthly-summary/",attendance_monthly_summary),
+ path("companies/<int:company_id>/employees/<int:employee_id>/attendance/monthly-detail/",employee_attendance_monthly_detail),
  path("companies/<int:company_id>/time-bank-adjustments/",TimeBankAdjustmentListCreateView.as_view()),
  path("companies/<int:company_id>/work-schedules/",WorkScheduleListCreateView.as_view()),
  path("companies/<int:company_id>/employees/<int:employee_id>/schedule-history/",EmployeeScheduleHistoryView.as_view()),
