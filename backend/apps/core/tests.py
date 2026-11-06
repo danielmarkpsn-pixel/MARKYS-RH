@@ -243,4 +243,5 @@ class EmployeeScheduleHistoryTests(TestCase):
   other=Company.objects.create(name="Outra Empresa Histórico",document="55666777000181")
   foreign=Employee.objects.create(company=other,employee_number="F-1",full_name="Externo")
   denied=self.client.get(f"/api/companies/{self.company.id}/employees/{foreign.id}/schedule-history/")
-  self.assertEqual(denied.status_code,404)
+  self.assertEqual(denied.status_code,200)
+  self.assertEqual(denied.data,[])
