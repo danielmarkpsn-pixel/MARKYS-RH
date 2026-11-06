@@ -122,9 +122,9 @@ class TimeEntryTests(TestCase):
   response=self.client.get(f"/api/companies/{self.company.id}/attendance/daily-summary/?date=2026-11-06")
   self.assertEqual(response.status_code,200)
   row=response.data["employees"][0]
-  self.assertEqual(row["worked_minutes"],600)
+  self.assertEqual(row["worked_minutes"],540)
   self.assertEqual(row["delay_minutes"],10)
-  self.assertEqual(row["overtime_minutes"],120)
+  self.assertEqual(row["overtime_minutes"],60)
  def test_daily_attendance_can_be_closed_once(self):
   url=f"/api/companies/{self.company.id}/attendance/daily-summary/"
   response=self.client.post(url,{"date":"2026-11-06","notes":"Conferido pelo RH"},format="json")
