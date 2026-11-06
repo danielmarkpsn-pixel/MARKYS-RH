@@ -216,6 +216,10 @@ export default function App() {
     });
   }, [token?.access]);
 
+  useEffect(() => {
+    if (token && companyId) loadHRNotifications();
+  }, [token?.access,companyId]);
+
   async function loadAuditEvents() {
     if (!token || !companyId) return;
     setLoadingAudit(true); setError("");
