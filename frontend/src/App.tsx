@@ -14,7 +14,8 @@ type AttendanceSummary = { date: string; closed: boolean; closed_at: string | nu
 type TimeBankRow = { employee:number; employee_name:string; employee_number:string; complete_days:number; incomplete_days:number; worked_minutes:number; expected_minutes:number; delay_minutes:number; overtime_minutes:number; calculated_balance_minutes:number; adjustment_minutes:number; bank_balance_minutes:number };
 type TimeBankReport = { month:string; employees:TimeBankRow[]; calculation_note:string };
 type AttendanceDetailDay = {date:string;schedule_name:string;scheduled:boolean;scheduled_minutes:number;status:string;events:{id:number;event_type:string;occurred_at:string;local_time:string;notes:string}[];clock_in:string|null;break_start:string|null;break_end:string|null;clock_out:string|null;worked_minutes:number;expected_minutes:number;delay_minutes:number;overtime_minutes:number;adjustment_minutes:number;bank_balance_minutes:number;closed:boolean};
-type HRNotification = {id:number;category:string;title:string;message:string;employee_name:string|null;target_date:string|null;is_read:boolean;created_at:string};\ntype AuditEvent = {id:number;action:string;entity_type:string;entity_id:string;description:string;employee_name:string|null;actor_name:string;created_at:string;ip_address:string|null;metadata:Record<string,unknown>};
+type HRNotification = {id:number;category:string;title:string;message:string;employee_name:string|null;target_date:string|null;is_read:boolean;created_at:string};
+type AuditEvent = {id:number;action:string;entity_type:string;entity_id:string;description:string;employee_name:string|null;actor_name:string;created_at:string;ip_address:string|null;metadata:Record<string,unknown>};
 type AttendanceReview = {reviewed:boolean;already_reviewed?:boolean;month:string;reviewed_at?:string;reviewed_by?:string;notes?:string};
 type AttendanceDetail = {month:string;employee:{id:number;name:string;employee_number:string};totals:{complete_days:number;incomplete_days:number;worked_minutes:number;expected_minutes:number;delay_minutes:number;overtime_minutes:number;adjustment_minutes:number;calculated_balance_minutes:number;bank_balance_minutes:number};days:AttendanceDetailDay[];calculation_note:string};
 type ScheduleHistory = { id:number; schedule:number|null; schedule_name:string|null; effective_from:string; effective_to:string|null; cycle_anchor:string|null; assigned_by_name:string|null; created_at:string };
@@ -102,7 +103,10 @@ export default function App() {
   const [auditSearch,setAuditSearch] = useState("");
   const [auditStart,setAuditStart] = useState("");
   const [auditEnd,setAuditEnd] = useState("");
-  const [loadingAudit,setLoadingAudit] = useState(false);\n  const [hrNotifications,setHrNotifications] = useState<HRNotification[]>([]);\n  const [notificationUnread,setNotificationUnread] = useState(0);\n  const [loadingNotifications,setLoadingNotifications] = useState(false);
+  const [loadingAudit,setLoadingAudit] = useState(false);
+  const [hrNotifications,setHrNotifications] = useState<HRNotification[]>([]);
+  const [notificationUnread,setNotificationUnread] = useState(0);
+  const [loadingNotifications,setLoadingNotifications] = useState(false);
 
   const activeCompany = companies.find(c => c.company === companyId);
   const visibleEmployees = useMemo(() => employees.filter(e => [e.full_name, e.employee_number, e.job_title].join(" ").toLowerCase().includes(search.toLowerCase())), [employees, search]);
@@ -355,7 +359,8 @@ export default function App() {
         return ["Programação",record.employee_name,record.employee_number,employee?.department_name || "",record.start_date,record.end_date,record.duration_days,"","","","",leaveStatuses.find(x=>x.value===record.status)?.label || record.status];
       })
     ];
-    const csv="\uFEFF"+rows.map(row=>row.map(escapeCsv).join(";")).join("\r\n");
+    const csv="\uFEFF"+rows.map(row=>row.map(escapeCsv).join(";")).join("\r
+");
     const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});
     const url=URL.createObjectURL(blob);
     const link=document.createElement("a");
@@ -479,7 +484,8 @@ export default function App() {
       ["Colaborador","Matrícula","Departamento","Dias completos","Dias incompletos","Horas apuradas (min)","Jornada prevista (min)","Atrasos (min)","Horas extras (min)","Ajustes (min)","Saldo do banco (min)"],
       ...filteredMonthlyRows.map(row=>[row.employee_name,row.employee_number,employees.find(e=>e.id===row.employee)?.department_name || "",row.complete_days,row.incomplete_days,row.worked_minutes,row.expected_minutes,row.delay_minutes,row.overtime_minutes,row.adjustment_minutes,row.bank_balance_minutes])
     ];
-    const csv="\uFEFF"+rows.map(row=>row.map(quote).join(";")).join("\r\n");
+    const csv="\uFEFF"+rows.map(row=>row.map(quote).join(";")).join("\r
+");
     const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"}));
     const link=document.createElement("a");link.href=url;link.download="markys-rh-ponto-"+monthlyReport.month+".csv";link.click();URL.revokeObjectURL(url);
   }
