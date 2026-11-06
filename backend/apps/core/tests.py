@@ -178,6 +178,20 @@ class TimeBankAndMonthlyReportTests(TestCase):
   self.assertEqual(row["expected_minutes"],480)
   self.assertEqual(row["bank_balance_minutes"],90)
   self.assertEqual(row["complete_days"],1)
+ def test_monthly_report_groups_overnight_exit_with_shift_start_date(self):
+  from .models import TimeEntry,WorkSchedule
+  schedule=WorkSchedule.objects.create(company=self.company,name="Noturno mensal",schedule_type="fixed",start_time="19:00",end_time="07:00",daily_work_minutes=720)
+  self.employee.work_schedule=schedule
+  self.employee.save(update_fields=["work_schedule"])
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type="clock_in",occurred_at="2026-11-06T19:00:00-04:00")
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type="clock_out",occurred_at="2026-11-07T07:00:00-04:00")
+  response=self.client.get(self.report_url)
+  self.assertEqual(response.status_code,200)
+  row=response.data["employees"][0]
+  self.assertEqual(row["worked_minutes"],720)
+  self.assertEqual(row["expected_minutes"],720)
+  self.assertEqual(row["complete_days"],1)
+
  def test_hr_can_create_adjustment_and_foreign_employee_is_rejected(self):
   response=self.client.post(self.adjustment_url,{"employee":self.employee.id,"adjustment_date":"2026-11-06","minutes":45,"reason":"Ajuste autorizado"},format="json")
   self.assertEqual(response.status_code,201)
