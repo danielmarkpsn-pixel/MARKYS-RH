@@ -531,6 +531,8 @@ def employee_attendance_monthly_detail(request,company_id,employee_id):
  totals["bank_balance_minutes"]=totals["calculated_balance_minutes"]+totals["adjustment_minutes"]
  return Response({"month":month_start.strftime("%Y-%m"),"employee":{"id":employee.id,"name":employee.full_name,"employee_number":employee.employee_number},"totals":totals,"days":days,"calculation_note":"A apuração considera apenas dias com marcações completas. Dias sem marcação não são presumidos como falta; marcações de turnos noturnos são vinculadas à data de início do turno."})
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def attendance_monthly_summary(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  raw_month=request.query_params.get("month")
