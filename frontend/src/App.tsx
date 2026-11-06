@@ -359,8 +359,7 @@ export default function App() {
         return ["Programação",record.employee_name,record.employee_number,employee?.department_name || "",record.start_date,record.end_date,record.duration_days,"","","","",leaveStatuses.find(x=>x.value===record.status)?.label || record.status];
       })
     ];
-    const csv="\uFEFF"+rows.map(row=>row.map(escapeCsv).join(";")).join("\r
-");
+    const csv="\uFEFF"+rows.map(row=>row.map(escapeCsv).join(";")).join("\r\n");
     const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});
     const url=URL.createObjectURL(blob);
     const link=document.createElement("a");
@@ -484,8 +483,7 @@ export default function App() {
       ["Colaborador","Matrícula","Departamento","Dias completos","Dias incompletos","Horas apuradas (min)","Jornada prevista (min)","Atrasos (min)","Horas extras (min)","Ajustes (min)","Saldo do banco (min)"],
       ...filteredMonthlyRows.map(row=>[row.employee_name,row.employee_number,employees.find(e=>e.id===row.employee)?.department_name || "",row.complete_days,row.incomplete_days,row.worked_minutes,row.expected_minutes,row.delay_minutes,row.overtime_minutes,row.adjustment_minutes,row.bank_balance_minutes])
     ];
-    const csv="\uFEFF"+rows.map(row=>row.map(quote).join(";")).join("\r
-");
+    const csv="\uFEFF"+rows.map(row=>row.map(quote).join(";")).join("\r\n");
     const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"}));
     const link=document.createElement("a");link.href=url;link.download="markys-rh-ponto-"+monthlyReport.month+".csv";link.click();URL.revokeObjectURL(url);
   }
