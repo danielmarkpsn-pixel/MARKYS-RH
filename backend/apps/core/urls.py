@@ -1,11 +1,12 @@
 from django.urls import path
-from .views import attendance_daily_summary,attendance_monthly_summary,TimeBankAdjustmentListCreateView,WorkScheduleListCreateView,EmployeeScheduleHistoryView,MyCompaniesView,CompanyUnitListCreateView,DepartmentListCreateView,EmployeeListCreateView,EmployeeDetailView,LeaveRecordListCreateView,LeaveRecordDetailView,TimeEntryListCreateView,VacationPeriodListCreateView,VacationPeriodDetailView
+from .views import attendance_daily_summary,attendance_monthly_summary,TimeBankAdjustmentListCreateView,WorkScheduleListCreateView,EmployeeScheduleHistoryView,MyCompaniesView,CompanyUnitListCreateView,DepartmentListCreateView,EmployeeListCreateView,EmployeeDetailView,LeaveRecordListCreateView,LeaveRecordDetailView,EmployeeLeaveHistoryView,TimeEntryListCreateView,VacationPeriodListCreateView,VacationPeriodDetailView
 urlpatterns=[
  path("me/companies/",MyCompaniesView.as_view()),
  path("companies/<int:company_id>/units/",CompanyUnitListCreateView.as_view()),
  path("companies/<int:company_id>/departments/",DepartmentListCreateView.as_view()),
  path("companies/<int:company_id>/employees/",EmployeeListCreateView.as_view()),
  path("companies/<int:company_id>/employees/<int:pk>/",EmployeeDetailView.as_view()),
+ path("companies/<int:company_id>/employees/<int:employee_id>/leave-history/",EmployeeLeaveHistoryView.as_view()),
  path("companies/<int:company_id>/leaves/",LeaveRecordListCreateView.as_view()),
  path("companies/<int:company_id>/leaves/<int:pk>/",LeaveRecordDetailView.as_view()),
  path("companies/<int:company_id>/vacation-periods/",VacationPeriodListCreateView.as_view()),
