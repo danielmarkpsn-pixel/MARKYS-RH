@@ -110,6 +110,13 @@ class LeaveRecordSerializer(serializers.ModelSerializer):
   if vacation_period and (kind!=LeaveRecord.Kind.VACATION or vacation_period.employee_id!=(employee.id if employee else None)):
    raise serializers.ValidationError({"vacation_period":"Vincule somente férias ao período aquisitivo do mesmo colaborador."})
   status=attrs.get("status",getattr(self.instance,"status",LeaveRecord.Status.REQUESTED))
+  if vacation_period and start and end and end>=start and status!=LeaveRecord.Status.CANCELLED:
+   other_records=vacation_period.leave_records.exclude(status=LeaveRecord.Status.CANCELLED)
+   if self.instance: other_records=other_records.exclude(pk=self.instance.pk)
+   already_allocated=sum((item.end_date-item.start_date).days+1 for item in other_records)
+   requested_days=(end-start).days+1
+   if already_allocated+requested_days>vacation_period.entitlement_days:
+    raise serializers.ValidationError({"vacation_period":"O período não possui saldo suficiente para reservar esses dias de férias."})
   if employee and start and end and status!=LeaveRecord.Status.CANCELLED:
    conflicts=LeaveRecord.objects.filter(employee=employee).exclude(status=LeaveRecord.Status.CANCELLED).filter(start_date__lte=end,end_date__gte=start)
    if self.instance:
