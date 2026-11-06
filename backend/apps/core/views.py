@@ -132,6 +132,10 @@ class LeaveRecordListCreateView(TenantListCreateView):
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode cadastrar férias ou afastamentos.")
   company=Company.objects.select_for_update().get(pk=membership.company_id)
+  occurred_at=serializer.validated_data["occurred_at"]
+  entry_date=timezone.localtime(occurred_at).date() if timezone.is_aware(occurred_at) else occurred_at.date()
+  if AttendanceClosure.objects.filter(company=company,attendance_date=entry_date).exists():
+   raise ValidationError({"date":"A frequência desta data já foi fechada. Reabra mediante procedimento administrativo autorizado."})
   serializer.save(company=company)
 
 class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
@@ -211,21 +215,26 @@ def attendance_daily_summary(request,company_id):
   worked=0
   first_in=None
   incomplete=False
+  in_break=False
   for entry in entries:
    if entry.event_type=="clock_in":
     if start is None: start=entry.occurred_at
+    in_break=False
     if first_in is None: first_in=entry.occurred_at
    elif entry.event_type=="break_start":
     if start is not None:
      worked+=max(0,int((entry.occurred_at-start).total_seconds()//60))
      start=None
+    in_break=True
    elif entry.event_type=="break_end":
     if start is None: start=entry.occurred_at
+    in_break=False
    elif entry.event_type=="clock_out":
     if start is not None:
      worked+=max(0,int((entry.occurred_at-start).total_seconds()//60))
      start=None
-  incomplete=start is not None
+    in_break=False
+  incomplete=start is not None or in_break
   delay=0
   if first_in:
    local_in=timezone.localtime(first_in) if timezone.is_aware(first_in) else first_in
