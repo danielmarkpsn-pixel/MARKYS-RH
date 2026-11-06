@@ -424,6 +424,7 @@ export default function App() {
     <table><thead><tr><th>DATA</th><th>ESCALA</th><th>ENTRADA</th><th>INÍCIO INTERVALO</th><th>FIM INTERVALO</th><th>SAÍDA</th><th>TRABALHADO</th><th>ATRASO</th><th>EXTRA</th><th>AJUSTE</th><th>SALDO</th><th>SITUAÇÃO</th></tr></thead><tbody>${rows}</tbody></table>
     <p class="note">${escapeHtml(monthlyDetail.calculation_note)} Ajustes do período: ${signedMinutes(totals.adjustment_minutes)}.</p>
     <div class="signature"><div>Assinatura do colaborador</div><div>Responsável pela conferência</div></div>
+    <p class="note">Conferência do RH: ${monthlyReview?.reviewed ? "CONFERIDO por "+escapeHtml(monthlyReview.reviewed_by)+" em "+escapeHtml(formatDateTime(monthlyReview.reviewed_at || "")) : "PENDENTE"}.</p>
     <footer>Documento gerado pelo MARKYS RH em ${new Date().toLocaleString("pt-BR")}.</footer>
     <script>window.onload=()=>window.print();<\/script></body></html>`;
     printWindow.document.open();
