@@ -7,8 +7,16 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer
+
+
+def write_audit_event(request,company,action,entity_type,description,employee=None,metadata=None,entity_id=None):
+ if not request or not getattr(request,"user",None) or not request.user.is_authenticated:
+  return None
+ forwarded=request.META.get("HTTP_X_FORWARDED_FOR","")
+ ip=forwarded.split(",")[0].strip() if forwarded else request.META.get("REMOTE_ADDR")
+ return AuditEvent.objects.create(company=company,actor=request.user,action=action,entity_type=entity_type,entity_id=str(entity_id or ""),employee=employee,description=description,metadata=metadata or {},ip_address=ip or None,user_agent=request.META.get("HTTP_USER_AGENT","")[:500])
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -72,6 +80,7 @@ class EmployeeListCreateView(TenantListCreateView):
    raise ValidationError({"limit":f"O plano {company.plan_code.upper()} permite até {company.active_employee_limit} colaboradores ativos. Inative um cadastro ou faça upgrade."})
   employee=serializer.save(company=company)
   record_employee_schedule(employee,self.request.user)
+  write_audit_event(self.request,company,"employee.created","employee",f"Colaborador {employee.full_name} cadastrado.",employee,{"employee_number":employee.employee_number},employee.id)
  @transaction.atomic
  def perform_update(self,serializer):
   membership=self.get_membership()
@@ -124,6 +133,7 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
    updated=serializer.save()
    if updated.work_schedule_id!=old_schedule or updated.schedule_cycle_anchor!=old_anchor:
     record_employee_schedule(updated,self.request.user)
+   write_audit_event(self.request,company,"employee.updated","employee",f"Cadastro de {updated.full_name} atualizado.",updated,{"employee_number":updated.employee_number},updated.id)
 
 
 class LeaveRecordListCreateView(TenantListCreateView):
@@ -141,7 +151,8 @@ class LeaveRecordListCreateView(TenantListCreateView):
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode cadastrar férias ou afastamentos.")
   company=Company.objects.select_for_update().get(pk=membership.company_id)
-  serializer.save(company=company)
+  record=serializer.save(company=company)
+  write_audit_event(self.request,company,"leave.created","leave",f"Registro de {record.get_kind_display()} criado para {record.employee.full_name}.",record.employee,{"start_date":record.start_date.isoformat(),"end_date":record.end_date.isoformat(),"status":record.status},record.id)
 
 class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
  serializer_class=LeaveRecordSerializer
@@ -165,7 +176,8 @@ class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
   )
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode alterar férias ou afastamentos.")
-  serializer.save()
+  record=serializer.save()
+  write_audit_event(self.request,record.company,"leave.updated","leave",f"Registro de afastamento de {record.employee.full_name} atualizado.",record.employee,{"status":record.status,"start_date":record.start_date.isoformat(),"end_date":record.end_date.isoformat()},record.id)
 
 
 
@@ -199,7 +211,8 @@ class VacationPeriodListCreateView(TenantListCreateView):
   membership=self.get_membership()
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode cadastrar períodos aquisitivos.")
-  serializer.save(company=membership.company)
+  period=serializer.save(company=membership.company)
+  write_audit_event(self.request,membership.company,"vacation_period.created","vacation_period",f"Período aquisitivo criado para {period.employee.full_name}.",period.employee,{"acquisition_start":period.acquisition_start.isoformat(),"acquisition_end":period.acquisition_end.isoformat()},period.id)
 
 
 class VacationPeriodDetailView(generics.RetrieveUpdateAPIView):
@@ -224,7 +237,8 @@ class VacationPeriodDetailView(generics.RetrieveUpdateAPIView):
   )
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode alterar períodos aquisitivos.")
-  serializer.save()
+  period=serializer.save()
+  write_audit_event(self.request,period.company,"vacation_period.updated","vacation_period",f"Período aquisitivo de {period.employee.full_name} atualizado.",period.employee,{"acquisition_start":period.acquisition_start.isoformat(),"acquisition_end":period.acquisition_end.isoformat()},period.id)
 
 
 class TimeEntryListCreateView(TenantListCreateView):
@@ -261,7 +275,8 @@ class TimeEntryListCreateView(TenantListCreateView):
    closed=True
   if closed:
    raise ValidationError({"date":"A frequência da data ou do turno já foi fechada. Não é permitido incluir novas marcações."})
-  serializer.save(company=company)
+  entry=serializer.save(company=company)
+  write_audit_event(self.request,company,"time_entry.created","time_entry",f"Marcação de ponto lançada para {employee.full_name}.",employee,{"event_type":entry.event_type,"occurred_at":entry.occurred_at.isoformat()},entry.id)
 
 
 @api_view(["GET","POST"])
@@ -275,6 +290,7 @@ def attendance_daily_summary(request,company_id):
   try: target_date=date.fromisoformat(raw_date) if raw_date else timezone.localdate()
   except (TypeError,ValueError): raise ValidationError({"date":"Informe uma data válida no formato AAAA-MM-DD."})
   closure,created=AttendanceClosure.objects.get_or_create(company=membership.company,attendance_date=target_date,defaults={"closed_by":request.user,"notes":request.data.get("notes","")})
+  if created: write_audit_event(request,membership.company,"attendance.closed","attendance",f"Frequência de {target_date.strftime('%d/%m/%Y')} fechada.",metadata={"date":target_date.isoformat()},entity_id=closure.id)
   return Response({"closed":True,"already_closed":not created,"date":target_date.isoformat(),"closed_at":closure.closed_at,"closed_by":closure.closed_by.get_full_name() or closure.closed_by.get_username()})
  raw_date=request.query_params.get("date")
  try: target_date=date.fromisoformat(raw_date) if raw_date else timezone.localdate()
@@ -369,7 +385,8 @@ class WorkScheduleListCreateView(TenantListCreateView):
   membership=self.get_membership()
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode cadastrar escalas.")
-  serializer.save(company=membership.company)
+  schedule=serializer.save(company=membership.company)
+  write_audit_event(self.request,membership.company,"schedule.created","work_schedule",f"Escala {schedule.name} cadastrada.",metadata={"schedule_type":schedule.schedule_type},entity_id=schedule.id)
 
 
 def schedule_assignment_for_day(employee,day):
@@ -422,7 +439,8 @@ class TimeBankAdjustmentListCreateView(TenantListCreateView):
   membership=self.get_membership()
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode ajustar o banco de horas.")
-  serializer.save(company=membership.company,created_by=self.request.user)
+  adjustment=serializer.save(company=membership.company,created_by=self.request.user)
+  write_audit_event(self.request,membership.company,"time_bank.adjusted","time_bank",f"Banco de horas ajustado para {adjustment.employee.full_name}.",adjustment.employee,{"date":adjustment.adjustment_date.isoformat(),"minutes":adjustment.minutes,"reason":adjustment.reason},adjustment.id)
 
 
 @api_view(["GET"])
@@ -645,4 +663,24 @@ def employee_attendance_monthly_review(request,company_id,employee_id):
    defaults={"reviewed_by":request.user,"notes":str(request.data.get("notes",""))[:500]}
   )
   review=AttendanceReview.objects.select_related("reviewed_by").get(pk=review.pk)
+  if created: write_audit_event(request,membership.company,"attendance.reviewed","attendance_review",f"Espelho de {employee.full_name} conferido pelo RH ({month_start:%m/%Y}).",employee,{"month":month_start.strftime("%Y-%m")},review.id)
  return Response({"reviewed":True,"already_reviewed":not created,"month":month_start.strftime("%Y-%m"),"reviewed_at":review.reviewed_at,"reviewed_by":review.reviewed_by.get_full_name() or review.reviewed_by.get_username(),"notes":review.notes},status=200 if not created else 201)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def company_audit_events(request,company_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem consultar a auditoria.")
+ queryset=AuditEvent.objects.filter(company=membership.company).select_related("actor","employee")
+ action=request.query_params.get("action")
+ start=request.query_params.get("start")
+ end=request.query_params.get("end")
+ search=request.query_params.get("search","").strip()
+ if action: queryset=queryset.filter(action=action)
+ if start: queryset=queryset.filter(created_at__date__gte=start)
+ if end: queryset=queryset.filter(created_at__date__lte=end)
+ if search: queryset=queryset.filter(models.Q(description__icontains=search)|models.Q(actor__first_name__icontains=search)|models.Q(actor__last_name__icontains=search)|models.Q(employee__full_name__icontains=search)|models.Q(entity_type__icontains=search))
+ total=queryset.count()
+ return Response({"count":total,"limit":200,"results":[{"id":event.id,"action":event.action,"entity_type":event.entity_type,"entity_id":event.entity_id,"description":event.description,"employee_name":event.employee.full_name if event.employee else None,"actor_name":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at,"ip_address":event.ip_address,"metadata":event.metadata} for event in queryset[:200]]})
