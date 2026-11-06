@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import attendance_daily_summary,attendance_monthly_summary,employee_attendance_monthly_detail,TimeBankAdjustmentListCreateView,WorkScheduleListCreateView,EmployeeScheduleHistoryView,MyCompaniesView,CompanyUnitListCreateView,DepartmentListCreateView,EmployeeListCreateView,EmployeeDetailView,LeaveRecordListCreateView,LeaveRecordDetailView,EmployeeLeaveHistoryView,TimeEntryListCreateView,VacationPeriodListCreateView,VacationPeriodDetailView
+from .views import attendance_daily_summary,attendance_monthly_summary,employee_attendance_monthly_detail,employee_attendance_monthly_review,TimeBankAdjustmentListCreateView,WorkScheduleListCreateView,EmployeeScheduleHistoryView,MyCompaniesView,CompanyUnitListCreateView,DepartmentListCreateView,EmployeeListCreateView,EmployeeDetailView,LeaveRecordListCreateView,LeaveRecordDetailView,EmployeeLeaveHistoryView,TimeEntryListCreateView,VacationPeriodListCreateView,VacationPeriodDetailView
 urlpatterns=[
  path("me/companies/",MyCompaniesView.as_view()),
  path("companies/<int:company_id>/units/",CompanyUnitListCreateView.as_view()),
@@ -15,6 +15,7 @@ urlpatterns=[
  path("companies/<int:company_id>/attendance/daily-summary/",attendance_daily_summary),
  path("companies/<int:company_id>/attendance/monthly-summary/",attendance_monthly_summary),
  path("companies/<int:company_id>/employees/<int:employee_id>/attendance/monthly-detail/",employee_attendance_monthly_detail),
+ path("companies/<int:company_id>/employees/<int:employee_id>/attendance/monthly-review/",employee_attendance_monthly_review),
  path("companies/<int:company_id>/time-bank-adjustments/",TimeBankAdjustmentListCreateView.as_view()),
  path("companies/<int:company_id>/work-schedules/",WorkScheduleListCreateView.as_view()),
  path("companies/<int:company_id>/employees/<int:employee_id>/schedule-history/",EmployeeScheduleHistoryView.as_view()),
