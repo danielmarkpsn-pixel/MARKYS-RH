@@ -86,11 +86,27 @@ class LeaveRecord(models.Model):
  end_date=models.DateField()
  status=models.CharField(max_length=20,choices=Status.choices,default=Status.REQUESTED)
  notes=models.TextField(blank=True)
+ vacation_period=models.ForeignKey("VacationPeriod",on_delete=models.SET_NULL,null=True,blank=True,related_name="leave_records")
  created_at=models.DateTimeField(auto_now_add=True)
  updated_at=models.DateTimeField(auto_now=True)
  class Meta:
   ordering=["-start_date","employee__full_name"]
  def __str__(self): return f"{self.employee.full_name} - {self.get_kind_display()} ({self.start_date} a {self.end_date})"
+
+
+class VacationPeriod(models.Model):
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="vacation_periods")
+ employee=models.ForeignKey(Employee,on_delete=models.PROTECT,related_name="vacation_periods")
+ acquisition_start=models.DateField()
+ acquisition_end=models.DateField()
+ entitlement_days=models.PositiveSmallIntegerField(default=30)
+ notes=models.TextField(blank=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["-acquisition_start","employee__full_name"]
+  constraints=[models.UniqueConstraint(fields=["employee","acquisition_start"],name="uniq_vacation_period_employee_start")]
+ def __str__(self): return f"{self.employee.full_name} - {self.acquisition_start} a {self.acquisition_end}"
 
 
 class TimeEntry(models.Model):
