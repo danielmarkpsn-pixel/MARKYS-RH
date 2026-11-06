@@ -40,7 +40,7 @@ class Membership(TimeStampedModel):
     is_active = models.BooleanField(default=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['user', 'company'], name='unique_user_company_membership')]
-        indexes = [models.Index(fields=['company', 'is_active'])]
+        indexes = [models.Index(fields=['company', 'is_active'], name='core_member_company_7a')]
     def __str__(self):
         return f'{self.user_id} @ {self.company_id}'
 
