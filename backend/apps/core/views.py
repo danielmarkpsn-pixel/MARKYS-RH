@@ -1,5 +1,5 @@
 from django.db import connection,transaction,models
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404\nfrom django.http import FileResponse\nfrom django.core.exceptions import SuspiciousFileOperation
 from datetime import date,datetime,timedelta
 from django.utils import timezone
 from rest_framework import generics
@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer
 
 
@@ -760,3 +760,61 @@ def company_hr_notifications(request,company_id):
  total_unread=active.filter(is_read=False).count()
  results=[{"id":item.id,"category":item.category,"title":item.title,"message":item.message,"employee_name":item.employee.full_name if item.employee else None,"target_date":item.target_date,"is_read":item.is_read,"created_at":item.created_at} for item in active[:100]]
  return Response({"count":active.count(),"unread_count":total_unread,"limit":100,"results":results})
+
+
+class EmployeeDocumentListCreateView(generics.ListCreateAPIView):
+ serializer_class=EmployeeDocumentSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Somente RH, administradores e proprietários podem acessar documentos dos colaboradores.")
+  queryset=EmployeeDocument.objects.filter(company=membership.company).select_related("employee","uploaded_by")
+  employee_id=self.request.query_params.get("employee")
+  if employee_id: queryset=queryset.filter(employee_id=employee_id)
+  category=self.request.query_params.get("category")
+  if category: queryset=queryset.filter(category=category)
+  return queryset
+ def get_serializer_context(self):
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Seu perfil não pode enviar documentos.")
+  serializer.save(company=membership.company,uploaded_by=self.request.user)
+  document=serializer.instance
+  write_audit_event(self.request,membership.company,"document_uploaded","employee_document",f"Documento enviado: {document.title}",employee=document.employee,entity_id=document.id,metadata={"category":document.category,"file_size":document.file_size})
+
+class EmployeeDocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
+ serializer_class=EmployeeDocumentSerializer
+ permission_classes=[IsAuthenticated]
+ http_method_names=["get","patch","delete","head","options"]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem acessar documentos.")
+  return EmployeeDocument.objects.filter(company=membership.company).select_related("employee","uploaded_by")
+ def get_serializer_context(self):
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
+ def perform_update(self,serializer):
+  serializer.save()
+ def perform_destroy(self,instance):
+  membership=self.get_membership()
+  write_audit_event(self.request,membership.company,"document_deleted","employee_document",f"Documento removido: {instance.title}",employee=instance.employee,entity_id=instance.id)
+  instance.file.delete(save=False)
+  instance.delete()
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def employee_document_download(request,company_id,document_id):
+ membership=get_object_or_404(CompanyMembership,company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem baixar documentos.")
+ document=get_object_or_404(EmployeeDocument,company=membership.company,pk=document_id)
+ if not document.file or not document.file.storage.exists(document.file.name):
+  raise ValidationError({"file":"Arquivo não encontrado no armazenamento."})
+ response=FileResponse(document.file.open("rb"),as_attachment=True,filename=document.original_filename)
+ response["X-Content-Type-Options"]="nosniff"
+ return response
