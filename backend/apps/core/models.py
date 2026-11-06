@@ -240,3 +240,37 @@ class HRNotification(models.Model):
   constraints=[models.UniqueConstraint(fields=["company","unique_key"],name="uniq_hr_notification_company_key")]
   indexes=[models.Index(fields=["company","is_active","is_read"],name="core_hrnot_company_7a81d2_idx")]
  def __str__(self): return f"{self.title} - {self.company.name}"
+
+
+import uuid
+
+def employee_document_upload_path(instance, filename):
+ extension=filename.rsplit(".",1)[-1].lower() if "." in filename else "bin"
+ return f"company_documents/{instance.company_id}/{instance.employee_id}/{uuid.uuid4().hex}.{extension}"
+
+class EmployeeDocument(models.Model):
+ class Category(models.TextChoices):
+  IDENTITY="identity","Identificação"
+  CONTRACT="contract","Contrato e admissão"
+  EDUCATION="education","Formação e certificados"
+  BENEFIT="benefit","Benefícios"
+  OCCUPATIONAL="occupational","Saúde ocupacional"
+  OTHER="other","Outros"
+ company=models.ForeignKey(Company,on_delete=models.CASCADE,related_name="employee_documents")
+ employee=models.ForeignKey(Employee,on_delete=models.CASCADE,related_name="documents")
+ category=models.CharField(max_length=24,choices=Category.choices,default=Category.OTHER)
+ title=models.CharField(max_length=180)
+ description=models.CharField(max_length=500,blank=True)
+ issued_at=models.DateField(null=True,blank=True)
+ expires_at=models.DateField(null=True,blank=True)
+ file=models.FileField(upload_to=employee_document_upload_path)
+ original_filename=models.CharField(max_length=255)
+ content_type=models.CharField(max_length=120,blank=True)
+ file_size=models.PositiveIntegerField(default=0)
+ uploaded_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="uploaded_employee_documents")
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["employee__full_name","category","title"]
+  indexes=[models.Index(fields=["company","employee","expires_at"],name="core_empdoc_company_exp_idx")]
+ def __str__(self): return f"{self.employee.full_name} - {self.title}"
