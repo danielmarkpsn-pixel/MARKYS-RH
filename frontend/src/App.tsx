@@ -7,12 +7,16 @@ type Department = { id: number; name: string; is_active: boolean };
 type Unit = { id: number; name: string; code: string; is_active: boolean };
 type Employee = { id: number; employee_number: string; full_name: string; email: string; job_title: string; birth_date: string | null; hire_date: string; weekly_hours: string | number; work_start_time: string; daily_work_minutes: number; tolerance_minutes: number; is_active: boolean; department?: number | null; unit?: number | null; department_name?: string; unit_name?: string };
 type LeaveRecord = { id: number; employee: number; employee_name: string; employee_number: string; kind: string; start_date: string; end_date: string; duration_days: number; status: string; notes: string };
-type TimeEntry = { id: number; employee: number; employee_name: string; employee_number: string; event_type: string; occurred_at: string; notes: string };\ntype AttendanceRow = { employee: number; employee_name: string; employee_number: string; worked_minutes: number; expected_minutes: number; delay_minutes: number; overtime_minutes: number; incomplete: boolean; status: string; events: TimeEntry[] };\ntype AttendanceSummary = { date: string; closed: boolean; closed_at: string | null; closed_by: string | null; employees: AttendanceRow[] };
+type TimeEntry = { id: number; employee: number; employee_name: string; employee_number: string; event_type: string; occurred_at: string; notes: string };
+type AttendanceRow = { employee: number; employee_name: string; employee_number: string; worked_minutes: number; expected_minutes: number; delay_minutes: number; overtime_minutes: number; incomplete: boolean; status: string; events: TimeEntry[] };
+type AttendanceSummary = { date: string; closed: boolean; closed_at: string | null; closed_by: string | null; employees: AttendanceRow[] };
 type UserSession = { access: string; refresh: string };
 const leaveKinds = [{value:"vacation",label:"Férias"},{value:"medical_leave",label:"Afastamento médico"},{value:"personal_leave",label:"Afastamento pessoal"},{value:"parental_leave",label:"Licença parental"},{value:"other",label:"Outro"}];
 const timeEventTypes = [{value:"clock_in",label:"Entrada"},{value:"break_start",label:"Início do intervalo"},{value:"break_end",label:"Fim do intervalo"},{value:"clock_out",label:"Saída"}];
 const leaveStatuses = [{value:"requested",label:"Solicitado"},{value:"approved",label:"Aprovado"},{value:"in_progress",label:"Em andamento"},{value:"completed",label:"Concluído"},{value:"cancelled",label:"Cancelado"}];
-const localDateKey = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };\nconst formatMinutes = (value:number) => `${Math.floor(value/60)}h ${String(value%60).padStart(2,"0")}min`;\nconst formatDateTime = (value: string) => value ? new Date(value).toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" }) : "—";
+const localDateKey = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+const formatMinutes = (value:number) => `${Math.floor(value/60)}h ${String(value%60).padStart(2,"0")}min`;
+const formatDateTime = (value: string) => value ? new Date(value).toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" }) : "—";
 const formatDate = (value: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR") : "—";
 
 async function request<T>(path: string, token?: string, options: RequestInit = {}): Promise<T> {
@@ -51,7 +55,9 @@ export default function App() {
   const [leaveRecords, setLeaveRecords] = useState<LeaveRecord[]>([]);
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [showTimeEntryForm, setShowTimeEntryForm] = useState(false);
-  const [timeEntrySearch, setTimeEntrySearch] = useState("");\n  const [attendanceDate, setAttendanceDate] = useState(localDateKey);\n  const [attendanceSummary, setAttendanceSummary] = useState<AttendanceSummary | null>(null);
+  const [timeEntrySearch, setTimeEntrySearch] = useState("");
+  const [attendanceDate, setAttendanceDate] = useState(localDateKey);
+  const [attendanceSummary, setAttendanceSummary] = useState<AttendanceSummary | null>(null);
   const [showLeaveForm, setShowLeaveForm] = useState(false);
   const [editingLeave, setEditingLeave] = useState<LeaveRecord | null>(null);
   const [leaveSearch, setLeaveSearch] = useState("");
@@ -158,7 +164,19 @@ export default function App() {
     setEditingLeave(record); setError(""); setShowLeaveForm(true);
   }
 
-  async function refreshAttendanceSummary(date=attendanceDate) {\n    if (!token || !companyId) return;\n    setAttendanceSummary(await request<AttendanceSummary>(`companies/${companyId}/attendance/daily-summary/?date=${date}`,token.access));\n  }\n\n  async function closeAttendance() {\n    if (!token || !companyId || !attendanceSummary || attendanceSummary.closed) return;\n    setLoading(true); setError("");\n    try { await request(`companies/${companyId}/attendance/daily-summary/`,token.access,{method:"POST",body:JSON.stringify({date:attendanceDate})}); await refreshAttendanceSummary(); setNotice("Frequência do dia fechada com sucesso."); }\n    catch(err) { setError(err instanceof Error ? err.message : "Não foi possível fechar a frequência."); } finally { setLoading(false); }\n  }\n\n  async function saveTimeEntry(event: FormEvent<HTMLFormElement>) {
+  async function refreshAttendanceSummary(date=attendanceDate) {
+    if (!token || !companyId) return;
+    setAttendanceSummary(await request<AttendanceSummary>(`companies/${companyId}/attendance/daily-summary/?date=${date}`,token.access));
+  }
+
+  async function closeAttendance() {
+    if (!token || !companyId || !attendanceSummary || attendanceSummary.closed) return;
+    setLoading(true); setError("");
+    try { await request(`companies/${companyId}/attendance/daily-summary/`,token.access,{method:"POST",body:JSON.stringify({date:attendanceDate})}); await refreshAttendanceSummary(); setNotice("Frequência do dia fechada com sucesso."); }
+    catch(err) { setError(err instanceof Error ? err.message : "Não foi possível fechar a frequência."); } finally { setLoading(false); }
+  }
+
+  async function saveTimeEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!token || !companyId) return;
     const form = new FormData(event.currentTarget);
     const payload = { employee:Number(form.get("employee")), event_type:form.get("event_type"), occurred_at:new Date(String(form.get("occurred_at"))).toISOString(), notes:form.get("notes") };
