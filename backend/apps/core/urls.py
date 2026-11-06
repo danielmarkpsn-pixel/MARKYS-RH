@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import attendance_daily_summary,attendance_monthly_summary,TimeBankAdjustmentListCreateView,MyCompaniesView,CompanyUnitListCreateView,DepartmentListCreateView,EmployeeListCreateView,EmployeeDetailView,LeaveRecordListCreateView,LeaveRecordDetailView,TimeEntryListCreateView
+from .views import attendance_daily_summary,attendance_monthly_summary,TimeBankAdjustmentListCreateView,WorkScheduleListCreateView,MyCompaniesView,CompanyUnitListCreateView,DepartmentListCreateView,EmployeeListCreateView,EmployeeDetailView,LeaveRecordListCreateView,LeaveRecordDetailView,TimeEntryListCreateView
 urlpatterns=[
  path("me/companies/",MyCompaniesView.as_view()),
  path("companies/<int:company_id>/units/",CompanyUnitListCreateView.as_view()),
@@ -12,4 +12,5 @@ urlpatterns=[
  path("companies/<int:company_id>/attendance/daily-summary/",attendance_daily_summary),
  path("companies/<int:company_id>/attendance/monthly-summary/",attendance_monthly_summary),
  path("companies/<int:company_id>/time-bank-adjustments/",TimeBankAdjustmentListCreateView.as_view()),
+ path("companies/<int:company_id>/work-schedules/",WorkScheduleListCreateView.as_view()),
 ]
