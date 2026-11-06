@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord
 
 User=get_user_model()
 
@@ -79,3 +79,25 @@ class CompanyRegistrationSerializer(serializers.Serializer):
   return {"company":company,"user":user}
  def to_representation(self,instance):
   return {"company_id":instance["company"].id,"company_name":instance["company"].name,"plan":instance["company"].plan_code,"active_employee_limit":instance["company"].active_employee_limit,"owner_id":instance["user"].id,"email":instance["user"].email}
+
+
+class LeaveRecordSerializer(serializers.ModelSerializer):
+ employee_name=serializers.CharField(source="employee.full_name",read_only=True)
+ employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ duration_days=serializers.SerializerMethodField()
+ class Meta:
+  model=LeaveRecord
+  fields=["id","employee","employee_name","employee_number","kind","start_date","end_date","duration_days","status","notes","created_at","updated_at"]
+  read_only_fields=["id","created_at","updated_at"]
+ def get_duration_days(self,obj):
+  return (obj.end_date-obj.start_date).days+1
+ def validate(self,attrs):
+  company_id=self.context.get("company_id")
+  employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  start=attrs.get("start_date",getattr(self.instance,"start_date",None))
+  end=attrs.get("end_date",getattr(self.instance,"end_date",None))
+  if employee and employee.company_id!=company_id:
+   raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
+  if start and end and end<start:
+   raise serializers.ValidationError({"end_date":"A data final não pode ser anterior à data inicial."})
+  return attrs
