@@ -201,7 +201,7 @@ class EmployeeLeaveHistoryView(generics.ListAPIView):
 
 class VacationPeriodListCreateView(TenantListCreateView):
  model=VacationPeriod
- serializer_class=VacationPeriodSerializer,EmployeeDocumentSerializer
+ serializer_class=VacationPeriodSerializer
  def get_queryset(self):
   return super().get_queryset().select_related("employee").prefetch_related("leave_records").order_by("-acquisition_start","employee__full_name")
  def get_serializer_context(self):
