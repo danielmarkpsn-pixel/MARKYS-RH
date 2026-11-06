@@ -2,7 +2,7 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment
 
 User=get_user_model()
 
@@ -213,3 +213,34 @@ class WorkScheduleTests(TestCase):
   schedule=WorkSchedule.objects.create(company=other,name="Escala externa")
   response=self.client.post(self.employee_url,{"employee_number":"EXT","full_name":"Pessoa Externa","hire_date":"2026-01-01","work_schedule":schedule.id},format="json")
   self.assertEqual(response.status_code,400)
+
+
+class EmployeeScheduleHistoryTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Histórico",document="55666777000180")
+  self.user=User.objects.create_user(username="rh-historico",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.client=APIClient()
+  self.client.force_authenticate(self.user)
+  self.employee=Employee.objects.create(company=self.company,employee_number="H-001",full_name="Pessoa Histórico")
+  self.schedule=WorkSchedule.objects.create(company=self.company,name="Comercial")
+ def test_employee_creation_records_assigned_schedule(self):
+  response=self.client.post(f"/api/companies/{self.company.id}/employees/",{
+   "employee_number":"H-002","full_name":"Pessoa Nova","work_schedule":self.schedule.id
+  },format="json")
+  self.assertEqual(response.status_code,201)
+  employee=Employee.objects.get(employee_number="H-002")
+  self.assertTrue(EmployeeScheduleAssignment.objects.filter(employee=employee,schedule=self.schedule).exists())
+ def test_schedule_change_is_recorded_and_history_is_company_scoped(self):
+  url=f"/api/companies/{self.company.id}/employees/{self.employee.id}/"
+  first=self.client.patch(url,{"work_schedule":self.schedule.id},format="json")
+  self.assertEqual(first.status_code,200)
+  history_url=f"/api/companies/{self.company.id}/employees/{self.employee.id}/schedule-history/"
+  history=self.client.get(history_url)
+  self.assertEqual(history.status_code,200)
+  self.assertEqual(len(history.data),1)
+  self.assertEqual(history.data[0]["schedule"],self.schedule.id)
+  other=Company.objects.create(name="Outra Empresa Histórico",document="55666777000181")
+  foreign=Employee.objects.create(company=other,employee_number="F-1",full_name="Externo")
+  denied=self.client.get(f"/api/companies/{self.company.id}/employees/{foreign.id}/schedule-history/")
+  self.assertEqual(denied.status_code,404)
