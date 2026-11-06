@@ -41,3 +41,21 @@ class Department(models.Model):
  is_active=models.BooleanField(default=True)
  class Meta:
   constraints=[models.UniqueConstraint(fields=["company","name"],name="uniq_department_name_per_company")]
+class Employee(models.Model):
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="employees")
+ unit=models.ForeignKey(CompanyUnit,on_delete=models.PROTECT,null=True,blank=True,related_name="employees")
+ department=models.ForeignKey(Department,on_delete=models.PROTECT,null=True,blank=True,related_name="employees")
+ employee_number=models.CharField(max_length=30)
+ full_name=models.CharField(max_length=180)
+ email=models.EmailField(blank=True)
+ job_title=models.CharField(max_length=120,blank=True)
+ birth_date=models.DateField(null=True,blank=True)
+ hire_date=models.DateField(null=True,blank=True)
+ weekly_hours=models.DecimalField(max_digits=5,decimal_places=2,default=40)
+ is_active=models.BooleanField(default=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["full_name"]
+  constraints=[models.UniqueConstraint(fields=["company","employee_number"],name="uniq_employee_number_per_company")]
+ def __str__(self): return f"{self.employee_number} - {self.full_name}"
