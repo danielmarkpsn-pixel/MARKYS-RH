@@ -427,6 +427,113 @@ class TimeBankAdjustmentListCreateView(TenantListCreateView):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def employee_attendance_monthly_detail(request,company_id,employee_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ employee=get_object_or_404(Employee.objects.filter(company=membership.company).select_related("work_schedule"),pk=employee_id)
+ raw_month=request.query_params.get("month")
+ try:
+  year,month_number=[int(part) for part in raw_month.split("-")] if raw_month else [timezone.localdate().year,timezone.localdate().month]
+  if month_number<1 or month_number>12: raise ValueError()
+  month_start=date(year,month_number,1)
+  month_end=date(year+1,1,1) if month_number==12 else date(year,month_number+1,1)
+ except (ValueError,AttributeError):
+  raise ValidationError({"month":"Informe um mês válido no formato AAAA-MM."})
+ entries=TimeEntry.objects.filter(company=membership.company,employee=employee,occurred_at__date__gte=month_start-timedelta(days=1),occurred_at__date__lte=month_end).order_by("occurred_at","id")
+ grouped={}
+ for entry in entries:
+  local_entry=timezone.localtime(entry.occurred_at) if timezone.is_aware(entry.occurred_at) else entry.occurred_at
+  shift_day=local_entry.date()
+  previous_day=shift_day-timedelta(days=1)
+  previous_schedule=employee_schedule_for_day(employee,previous_day)
+  if previous_schedule and previous_schedule.end_time<=previous_schedule.start_time and local_entry.time()<=previous_schedule.end_time:
+   shift_day=previous_day
+  grouped.setdefault(shift_day,[]).append((entry,local_entry))
+ adjustments={}
+ for item in TimeBankAdjustment.objects.filter(company=membership.company,employee=employee,adjustment_date__gte=month_start,adjustment_date__lt=month_end):
+  adjustments[item.adjustment_date]=adjustments.get(item.adjustment_date,0)+item.minutes
+ closures=set(AttendanceClosure.objects.filter(company=membership.company,attendance_date__gte=month_start,attendance_date__lt=month_end).values_list("attendance_date",flat=True))
+ days=[]
+ totals={"complete_days":0,"incomplete_days":0,"worked_minutes":0,"expected_minutes":0,"delay_minutes":0,"overtime_minutes":0,"adjustment_minutes":0}
+ current=month_start
+ while current<month_end:
+  day_entries=grouped.get(current,[])
+  schedule=employee_schedule_for_day(employee,current)
+  scheduled=employee_is_scheduled(employee,current)
+  start_time,daily_minutes,tolerance=employee_schedule_values(employee,current)
+  worked=0
+  start=None
+  in_break=False
+  saw_in=False
+  saw_out=False
+  invalid=False
+  first_clock_in=None
+  event_values=[]
+  first_by_type={}
+  for entry,local_entry in day_entries:
+   event_values.append({"id":entry.id,"event_type":entry.event_type,"occurred_at":entry.occurred_at,"local_time":local_entry.strftime("%H:%M"),"notes":entry.notes})
+   first_by_type.setdefault(entry.event_type,local_entry.strftime("%H:%M"))
+   if entry.event_type=="clock_in":
+    if start is not None: invalid=True
+    start=entry.occurred_at
+    in_break=False
+    saw_in=True
+    if first_clock_in is None: first_clock_in=local_entry
+   elif entry.event_type=="break_start":
+    if start is None: invalid=True
+    else:
+     worked+=max(0,int((entry.occurred_at-start).total_seconds()//60))
+     start=None
+    in_break=True
+   elif entry.event_type=="break_end":
+    if start is not None or not in_break: invalid=True
+    else: start=entry.occurred_at
+    in_break=False
+   elif entry.event_type=="clock_out":
+    if start is None: invalid=True
+    else:
+     worked+=max(0,int((entry.occurred_at-start).total_seconds()//60))
+     start=None
+    in_break=False
+    saw_out=True
+  complete=bool(saw_in and saw_out and start is None and not in_break and not invalid)
+  incomplete=bool(day_entries) and not complete
+  adjustment=adjustments.get(current,0)
+  expected=daily_minutes if scheduled and complete else 0
+  delay=0
+  overtime=0
+  if complete:
+   totals["complete_days"]+=1
+   totals["worked_minutes"]+=worked
+   totals["expected_minutes"]+=expected
+   if scheduled and first_clock_in:
+    expected_start=datetime.combine(current,start_time)
+    actual_start=datetime.combine(current,first_clock_in.time())
+    delay=max(0,int((actual_start-expected_start).total_seconds()//60)-tolerance)
+    overtime=max(0,worked-daily_minutes)
+   elif not scheduled:
+    overtime=worked
+   totals["delay_minutes"]+=delay
+   totals["overtime_minutes"]+=overtime
+  elif incomplete:
+   totals["incomplete_days"]+=1
+  totals["adjustment_minutes"]+=adjustment
+  if not day_entries and not scheduled:
+   status="Folga programada"
+  elif not day_entries:
+   status="Sem marcações"
+  elif incomplete:
+   status="Incompleto"
+  else:
+   status="Completo"
+  days.append({"date":current.isoformat(),"schedule_name":schedule.name if schedule else "Jornada padrão","scheduled":scheduled,"scheduled_minutes":daily_minutes if scheduled else 0,"status":status,"events":event_values,"clock_in":first_by_type.get("clock_in"),"break_start":first_by_type.get("break_start"),"break_end":first_by_type.get("break_end"),"clock_out":first_by_type.get("clock_out"),"worked_minutes":worked if complete else 0,"expected_minutes":expected,"delay_minutes":delay,"overtime_minutes":overtime,"adjustment_minutes":adjustment,"bank_balance_minutes":(worked-expected if complete else 0)+adjustment,"closed":current in closures})
+  current+=timedelta(days=1)
+ totals["calculated_balance_minutes"]=totals["worked_minutes"]-totals["expected_minutes"]
+ totals["bank_balance_minutes"]=totals["calculated_balance_minutes"]+totals["adjustment_minutes"]
+ return Response({"month":month_start.strftime("%Y-%m"),"employee":{"id":employee.id,"name":employee.full_name,"employee_number":employee.employee_number},"totals":totals,"days":days,"calculation_note":"A apuração considera apenas dias com marcações completas. Dias sem marcação não são presumidos como falta; marcações de turnos noturnos são vinculadas à data de início do turno."})
+
 def attendance_monthly_summary(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  raw_month=request.query_params.get("month")
