@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer
 
 
@@ -684,3 +684,79 @@ def company_audit_events(request,company_id):
  if search: queryset=queryset.filter(models.Q(description__icontains=search)|models.Q(actor__first_name__icontains=search)|models.Q(actor__last_name__icontains=search)|models.Q(employee__full_name__icontains=search)|models.Q(entity_type__icontains=search))
  total=queryset.count()
  return Response({"count":total,"limit":200,"results":[{"id":event.id,"action":event.action,"entity_type":event.entity_type,"entity_id":event.entity_id,"description":event.description,"employee_name":event.employee.full_name if event.employee else None,"actor_name":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at,"ip_address":event.ip_address,"metadata":event.metadata} for event in queryset[:200]]})
+
+
+def sync_hr_notification(company,category,unique_key,title,message,target_date=None,employee=None):
+ notification=HRNotification.objects.filter(company=company,unique_key=unique_key).first()
+ if notification:
+  was_inactive=not notification.is_active
+  notification.category=category
+  notification.title=title
+  notification.message=message
+  notification.target_date=target_date
+  notification.employee=employee
+  notification.is_active=True
+  if was_inactive: notification.is_read=False
+  notification.save(update_fields=["category","title","message","target_date","employee","is_active","is_read","updated_at"])
+  return notification
+ return HRNotification.objects.create(company=company,category=category,unique_key=unique_key,title=title,message=message,target_date=target_date,employee=employee)
+
+
+@api_view(["GET","POST"])
+@permission_classes([IsAuthenticated])
+def company_hr_notifications(request,company_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem acessar as notificações.")
+ company=membership.company
+ if request.method=="POST":
+  notification_id=request.data.get("id")
+  if request.data.get("mark_all"):
+   HRNotification.objects.filter(company=company,is_active=True,is_read=False).update(is_read=True)
+  elif notification_id:
+   notification=get_object_or_404(HRNotification,company=company,pk=notification_id,is_active=True)
+   notification.is_read=True
+   notification.save(update_fields=["is_read","updated_at"])
+  else:
+   raise ValidationError({"id":"Informe o aviso ou utilize mark_all para marcar todos como lidos."})
+  return Response({"updated":True})
+ today=timezone.localdate()
+ # Recalcula alertas atuais sem apagar o histórico de leitura.
+ HRNotification.objects.filter(company=company,is_active=True).update(is_active=False)
+ periods=VacationPeriod.objects.filter(company=company,employee__is_active=True,acquisition_end__lte=today+timedelta(days=90)).select_related("employee").prefetch_related("leave_records")
+ for period in periods:
+  used=0
+  reserved=0
+  for leave in period.leave_records.filter(kind=LeaveRecord.Kind.VACATION).exclude(status=LeaveRecord.Status.CANCELLED):
+   days=(leave.end_date-leave.start_date).days+1
+   if leave.status in [LeaveRecord.Status.IN_PROGRESS,LeaveRecord.Status.COMPLETED]: used+=days
+   elif leave.status in [LeaveRecord.Status.REQUESTED,LeaveRecord.Status.APPROVED]: reserved+=days
+  available=period.entitlement_days-used-reserved
+  if available<=0: continue
+  remaining=(period.acquisition_end-today).days
+  if remaining<0:
+   title="Período aquisitivo encerrado com saldo"
+   message=f"{period.employee.full_name}: período encerrado em {period.acquisition_end:%d/%m/%Y}, com {available} dia(s) ainda disponível(is)."
+  else:
+   title="Período aquisitivo próximo do encerramento"
+   message=f"{period.employee.full_name}: período encerra em {period.acquisition_end:%d/%m/%Y}; saldo disponível de {available} dia(s)."
+  sync_hr_notification(company,"vacation_period",f"vacation-period:{period.id}",title,message,period.acquisition_end,period.employee)
+ for leave in LeaveRecord.objects.filter(company=company,employee__is_active=True,status__in=[LeaveRecord.Status.REQUESTED,LeaveRecord.Status.APPROVED],start_date__gte=today,start_date__lte=today+timedelta(days=30)).select_related("employee"):
+  sync_hr_notification(company,"upcoming_leave",f"leave-start:{leave.id}",f"{leave.get_kind_display()} programado",f"{leave.employee.full_name}: {leave.get_kind_display().lower()} com início em {leave.start_date:%d/%m/%Y} ({leave.get_status_display().lower()}).",leave.start_date,leave.employee)
+ if not AttendanceClosure.objects.filter(company=company,attendance_date=today).exists():
+  today_entries=TimeEntry.objects.filter(company=company,employee__is_active=True,occurred_at__date=today).values("employee_id","employee__full_name","employee__employee_number").annotate(total=models.Count("id"))
+  for row in today_entries:
+   if row["total"]%2:
+    employee=Employee.objects.filter(pk=row["employee_id"],company=company).first()
+    sync_hr_notification(company,"incomplete_punch",f"incomplete-punch:{row['employee_id']}:{today.isoformat()}","Marcação de ponto possivelmente incompleta",f"{row['employee__full_name']} ({row['employee__employee_number']}) possui {row['total']} marcação(ões) hoje. Verifique se falta registrar uma saída ou intervalo.",today,employee)
+ month_start=date(today.year,today.month,1)
+ previous_month_end=month_start
+ previous_month_start=date(today.year-1,12,1) if today.month==1 else date(today.year,today.month-1,1)
+ employees_with_entries=TimeEntry.objects.filter(company=company,employee__is_active=True,occurred_at__date__gte=previous_month_start,occurred_at__date__lt=previous_month_end).values_list("employee_id",flat=True).distinct()
+ reviewed_ids=set(AttendanceReview.objects.filter(company=company,month=previous_month_start,employee_id__in=employees_with_entries).values_list("employee_id",flat=True))
+ for employee in Employee.objects.filter(company=company,is_active=True,id__in=employees_with_entries).exclude(id__in=reviewed_ids):
+  sync_hr_notification(company,"pending_review",f"pending-review:{employee.id}:{previous_month_start:%Y-%m}","Espelho mensal aguardando conferência",f"{employee.full_name}: o espelho de {previous_month_start:%m/%Y} ainda não foi conferido pelo RH.",previous_month_end,employee)
+ active=HRNotification.objects.filter(company=company,is_active=True).select_related("employee").order_by("is_read","target_date","-created_at")
+ total_unread=active.filter(is_read=False).count()
+ results=[{"id":item.id,"category":item.category,"title":item.title,"message":item.message,"employee_name":item.employee.full_name if item.employee else None,"target_date":item.target_date,"is_read":item.is_read,"created_at":item.created_at} for item in active[:100]]
+ return Response({"count":active.count(),"unread_count":total_unread,"limit":100,"results":results})
