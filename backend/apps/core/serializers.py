@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule
 
 User=get_user_model()
 
@@ -31,16 +31,21 @@ class EmployeeSerializer(serializers.ModelSerializer):
  department_name=serializers.CharField(source="department.name",read_only=True)
  class Meta:
   model=Employee
-  fields=["id","company","unit","unit_name","department","department_name","employee_number","full_name","email","job_title","birth_date","hire_date","weekly_hours","work_start_time","daily_work_minutes","tolerance_minutes","is_active","created_at","updated_at"]
+  fields=["id","company","unit","unit_name","department","department_name","employee_number","full_name","email","job_title","birth_date","hire_date","weekly_hours","work_start_time","daily_work_minutes","tolerance_minutes","work_schedule","schedule_cycle_anchor","is_active","created_at","updated_at"]
   read_only_fields=["id","company","created_at","updated_at"]
  def validate(self,attrs):
   company_id=self.context.get("company_id")
   unit=attrs.get("unit",getattr(self.instance,"unit",None))
   department=attrs.get("department",getattr(self.instance,"department",None))
+  work_schedule=attrs.get("work_schedule",getattr(self.instance,"work_schedule",None))
   if unit and unit.company_id!=company_id:
    raise serializers.ValidationError({"unit":"A unidade não pertence a esta empresa."})
   if department and department.company_id!=company_id:
    raise serializers.ValidationError({"department":"O departamento não pertence a esta empresa."})
+  if work_schedule and work_schedule.company_id!=company_id:
+   raise serializers.ValidationError({"work_schedule":"A escala não pertence a esta empresa."})
+  if work_schedule and work_schedule.schedule_type=="12x36" and not attrs.get("schedule_cycle_anchor",getattr(self.instance,"schedule_cycle_anchor",None)):
+   raise serializers.ValidationError({"schedule_cycle_anchor":"Informe a data de referência para a escala 12x36."})
   return attrs
 
 class CompanyRegistrationSerializer(serializers.Serializer):
@@ -135,4 +140,23 @@ class TimeBankAdjustmentSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"employee":"Não é possível ajustar o banco de horas de colaborador inativo."})
   if attrs.get("minutes")==0:
    raise serializers.ValidationError({"minutes":"O ajuste deve ser diferente de zero."})
+  return attrs
+
+
+class WorkScheduleSerializer(serializers.ModelSerializer):
+ class Meta:
+  model=WorkSchedule
+  fields=["id","name","schedule_type","start_time","end_time","break_minutes","daily_work_minutes","tolerance_minutes","weekdays","cycle_work_days","cycle_rest_days","is_active","created_at","updated_at"]
+  read_only_fields=["id","created_at","updated_at"]
+ def validate(self,attrs):
+  schedule_type=attrs.get("schedule_type",getattr(self.instance,"schedule_type","fixed"))
+  weekdays=attrs.get("weekdays",getattr(self.instance,"weekdays",[]))
+  if schedule_type=="custom":
+   if not weekdays or any(not isinstance(day,int) or day<0 or day>6 for day in weekdays) or len(set(weekdays))!=len(weekdays):
+    raise serializers.ValidationError({"weekdays":"Selecione ao menos um dia válido da semana, sem repetição."})
+  if schedule_type=="12x36":
+   work_days=attrs.get("cycle_work_days",getattr(self.instance,"cycle_work_days",1))
+   rest_days=attrs.get("cycle_rest_days",getattr(self.instance,"cycle_rest_days",1))
+   if work_days<1 or rest_days<1 or work_days>15 or rest_days>15:
+    raise serializers.ValidationError({"cycle_work_days":"Informe ciclos entre 1 e 15 dias."})
   return attrs
