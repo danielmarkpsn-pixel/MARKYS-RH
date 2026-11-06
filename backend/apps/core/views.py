@@ -80,3 +80,36 @@ class EmployeeListCreateView(TenantListCreateView):
    if Employee.objects.filter(company=company,is_active=True).count()>=company.active_employee_limit:
     raise ValidationError({"limit":f"O plano permite até {company.active_employee_limit} colaboradores ativos."})
   serializer.save()
+
+
+class EmployeeDetailView(generics.RetrieveUpdateAPIView):
+ serializer_class=EmployeeSerializer
+ permission_classes=[IsAuthenticated]
+ def get_queryset(self):
+  return Employee.objects.filter(
+   company_id=self.kwargs["company_id"],
+   company__memberships__user=self.request.user,
+   company__memberships__is_active=True,
+   company__status=Company.Status.ACTIVE
+  ).select_related("company","unit","department").distinct()
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+ def perform_update(self,serializer):
+  membership=get_object_or_404(
+   CompanyMembership.objects.select_related("company"),
+   company_id=self.kwargs["company_id"],
+   user=self.request.user,
+   is_active=True,
+   company__status=Company.Status.ACTIVE
+  )
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode alterar colaboradores.")
+  with transaction.atomic():
+   company=Company.objects.select_for_update().get(pk=membership.company_id)
+   employee=self.get_object()
+   if not employee.is_active and serializer.validated_data.get("is_active",True):
+    if Employee.objects.filter(company=company,is_active=True).count()>=company.active_employee_limit:
+     raise ValidationError({"limit":f"O plano {company.plan_code.upper()} permite até {company.active_employee_limit} colaboradores ativos."})
+   serializer.save()
