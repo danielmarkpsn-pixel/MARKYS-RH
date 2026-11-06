@@ -238,5 +238,5 @@ class HRNotification(models.Model):
  class Meta:
   ordering=["is_read","target_date","-created_at"]
   constraints=[models.UniqueConstraint(fields=["company","unique_key"],name="uniq_hr_notification_company_key")]
-  indexes=[models.Index(fields=["company","is_active","is_read"])]
+  indexes=[models.Index(fields=["company","is_active","is_read"],name="core_hrnot_company_7a81d2_idx")]
  def __str__(self): return f"{self.title} - {self.company.name}"
