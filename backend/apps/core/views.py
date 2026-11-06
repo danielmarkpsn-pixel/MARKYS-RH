@@ -1,5 +1,6 @@
 from django.db import connection,transaction,models
-from django.shortcuts import get_object_or_404\nfrom django.http import FileResponse\nfrom django.core.exceptions import SuspiciousFileOperation
+from django.shortcuts import get_object_or_404
+from django.http import FileResponse
 from datetime import date,datetime,timedelta
 from django.utils import timezone
 from rest_framework import generics
@@ -8,7 +9,7 @@ from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
 from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer
 
 
 def write_audit_event(request,company,action,entity_type,description,employee=None,metadata=None,entity_id=None):
