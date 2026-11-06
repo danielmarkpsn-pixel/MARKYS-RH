@@ -456,6 +456,8 @@ def attendance_monthly_summary(request,company_id):
  for employee in employees:
   actual=0
   expected=0
+  delay_total=0
+  overtime_total=0
   complete_days=0
   incomplete_days=0
   for (employee_id,day),day_entries in grouped.items():
@@ -491,12 +493,22 @@ def attendance_monthly_summary(request,company_id):
      saw_out=True
    if saw_in and saw_out and start is None and not in_break and not invalid:
     actual+=worked
-    if employee_is_scheduled(employee,day):
-     _,daily_minutes,_=employee_schedule_values(employee,day)
+    scheduled=employee_is_scheduled(employee,day)
+    start_time,daily_minutes,tolerance=employee_schedule_values(employee,day)
+    if scheduled:
      expected+=daily_minutes
+     first_clock_in=next((item for item in day_entries if item.event_type=="clock_in"),None)
+     if first_clock_in:
+      local_in=timezone.localtime(first_clock_in.occurred_at) if timezone.is_aware(first_clock_in.occurred_at) else first_clock_in.occurred_at
+      expected_start=datetime.combine(day,start_time)
+      actual_start=datetime.combine(day,local_in.time())
+      delay_total+=max(0,int((actual_start-expected_start).total_seconds()//60)-tolerance)
+     overtime_total+=max(0,worked-daily_minutes)
+    else:
+     overtime_total+=worked
     complete_days+=1
    else:
     incomplete_days+=1
   adjustment=adjustment_totals.get(employee.id,0)
-  rows.append({"employee":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"complete_days":complete_days,"incomplete_days":incomplete_days,"worked_minutes":actual,"expected_minutes":expected,"calculated_balance_minutes":actual-expected,"adjustment_minutes":adjustment,"bank_balance_minutes":actual-expected+adjustment})
+  rows.append({"employee":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"complete_days":complete_days,"incomplete_days":incomplete_days,"worked_minutes":actual,"expected_minutes":expected,"delay_minutes":delay_total,"overtime_minutes":overtime_total,"calculated_balance_minutes":actual-expected,"adjustment_minutes":adjustment,"bank_balance_minutes":actual-expected+adjustment})
  return Response({"month":month_start.strftime("%Y-%m"),"employees":rows,"calculation_note":"O saldo automático considera somente dias com marcações completas. Dias sem marcação não são presumidos como falta; ajustes manuais exigem justificativa."})
