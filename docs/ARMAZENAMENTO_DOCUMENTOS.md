@@ -33,7 +33,7 @@ AWS_S3_ADDRESSING_STYLE=auto
 - Não coloque chaves no repositório, frontend, logs ou arquivos versionados.
 - Configure criptografia em repouso e política de backup/retensão no provedor.
 - A aplicação gera downloads por endpoint autenticado, após validar associação ativa à empresa e papel autorizado.
-- URLs assinadas do storage expiram em cinco minutos quando utilizadas pelo backend.
+- O endpoint atual transmite o arquivo pelo backend após autenticação; não expõe URLs públicas ou assinadas diretamente ao navegador.
 
 ## Implantação segura
 
