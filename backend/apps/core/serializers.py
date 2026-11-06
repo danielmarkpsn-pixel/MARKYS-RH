@@ -233,3 +233,47 @@ class EmployeeScheduleAssignmentSerializer(serializers.ModelSerializer):
  def get_assigned_by_name(self,obj):
   if not obj.assigned_by: return None
   return obj.assigned_by.get_full_name() or obj.assigned_by.get_username()
+
+
+class EmployeeDocumentSerializer(serializers.ModelSerializer):
+ employee_name=serializers.CharField(source="employee.full_name",read_only=True)
+ employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ download_url=serializers.SerializerMethodField()
+ file=serializers.FileField(write_only=True,required=True)
+ class Meta:
+  model=EmployeeDocument
+  fields=["id","employee","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
+  read_only_fields=["id","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
+ def get_download_url(self,obj):
+  request=self.context.get("request")
+  path=f"/api/companies/{obj.company_id}/documents/{obj.id}/download/"
+  return request.build_absolute_uri(path) if request else path
+ def validate(self,attrs):
+  employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  if employee and employee.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
+  issued=attrs.get("issued_at",getattr(self.instance,"issued_at",None))
+  expires=attrs.get("expires_at",getattr(self.instance,"expires_at",None))
+  if issued and expires and expires<issued:
+   raise serializers.ValidationError({"expires_at":"A validade não pode ser anterior à emissão."})
+  upload=attrs.get("file")
+  if upload:
+   if upload.size>10*1024*1024:
+    raise serializers.ValidationError({"file":"O arquivo não pode ultrapassar 10 MB."})
+   allowed={"application/pdf","image/jpeg","image/png"}
+   if upload.content_type not in allowed:
+    raise serializers.ValidationError({"file":"Formato não permitido. Envie PDF, JPG ou PNG."})
+  return attrs
+ def create(self,validated_data):
+  upload=validated_data["file"]
+  validated_data["original_filename"]=upload.name[:255]
+  validated_data["content_type"]=getattr(upload,"content_type","")[:120]
+  validated_data["file_size"]=upload.size
+  return super().create(validated_data)
+ def update(self,instance,validated_data):
+  upload=validated_data.get("file")
+  if upload:
+   validated_data["original_filename"]=upload.name[:255]
+   validated_data["content_type"]=getattr(upload,"content_type","")[:120]
+   validated_data["file_size"]=upload.size
+  return super().update(instance,validated_data)
