@@ -5,8 +5,8 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -113,3 +113,45 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
     if Employee.objects.filter(company=company,is_active=True).count()>=company.active_employee_limit:
      raise ValidationError({"limit":f"O plano {company.plan_code.upper()} permite até {company.active_employee_limit} colaboradores ativos."})
    serializer.save()
+
+
+class LeaveRecordListCreateView(TenantListCreateView):
+ model=LeaveRecord
+ serializer_class=LeaveRecordSerializer
+ def get_queryset(self):
+  return super().get_queryset().select_related("employee").order_by("-start_date","employee__full_name")
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+ @transaction.atomic
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode cadastrar férias ou afastamentos.")
+  company=Company.objects.select_for_update().get(pk=membership.company_id)
+  serializer.save(company=company)
+
+class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
+ serializer_class=LeaveRecordSerializer
+ permission_classes=[IsAuthenticated]
+ def get_queryset(self):
+  return LeaveRecord.objects.filter(
+   company_id=self.kwargs["company_id"],
+   company__memberships__user=self.request.user,
+   company__memberships__is_active=True,
+   company__status=Company.Status.ACTIVE
+  ).select_related("employee").distinct()
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+ def perform_update(self,serializer):
+  membership=get_object_or_404(
+   CompanyMembership.objects.select_related("company"),
+   company_id=self.kwargs["company_id"],user=self.request.user,
+   is_active=True,company__status=Company.Status.ACTIVE
+  )
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode alterar férias ou afastamentos.")
+  serializer.save()
