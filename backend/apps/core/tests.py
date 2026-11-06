@@ -2,7 +2,7 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview
 
 User=get_user_model()
 
@@ -476,3 +476,41 @@ class EmployeeMonthlyAttendanceDetailTests(TestCase):
   self.assertEqual(days["2026-11-06"]["worked_minutes"],720)
   self.assertEqual(days["2026-11-06"]["status"],"Completo")
   self.assertEqual(days["2026-11-07"]["status"],"Folga programada")
+
+
+class AttendanceReviewTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Conferência",document="33444555000166")
+  self.hr=User.objects.create_user(username="rh-conferencia",password="SenhaForte!2026",first_name="Maria RH")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="P-001",full_name="Pessoa Colaboradora")
+  self.client=APIClient()
+  self.client.force_authenticate(self.hr)
+  self.url=f"/api/companies/{self.company.id}/employees/{self.employee.id}/attendance/monthly-review/?month=2026-10"
+ def test_hr_can_confirm_monthly_attendance_review_and_audit_user_time(self):
+  response=self.client.post(self.url,{"month":"2026-10","notes":"Conferido pelo RH."},format="json")
+  self.assertEqual(response.status_code,201)
+  self.assertTrue(response.data["reviewed"])
+  self.assertEqual(response.data["reviewed_by"],"Maria RH")
+  review=AttendanceReview.objects.get()
+  self.assertEqual(review.reviewed_by,self.hr)
+  self.assertEqual(review.month,date(2026,10,1))
+  self.assertIsNotNone(review.reviewed_at)
+ def test_review_is_not_duplicated_for_same_employee_and_month(self):
+  first=self.client.post(self.url,{"month":"2026-10"},format="json")
+  second=self.client.post(self.url,{"month":"2026-10"},format="json")
+  self.assertEqual(first.status_code,201)
+  self.assertEqual(second.status_code,200)
+  self.assertTrue(second.data["already_reviewed"])
+  self.assertEqual(AttendanceReview.objects.count(),1)
+ def test_review_is_isolated_by_company(self):
+  other=Company.objects.create(name="Outra Empresa",document="55666777000188")
+  outsider=Employee.objects.create(company=other,employee_number="X-001",full_name="Pessoa Externa")
+  response=self.client.post(f"/api/companies/{self.company.id}/employees/{outsider.id}/attendance/monthly-review/?month=2026-10",{"month":"2026-10"},format="json")
+  self.assertEqual(response.status_code,404)
+ def test_manager_cannot_confirm_review(self):
+  manager=User.objects.create_user(username="gestor")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  response=self.client.post(self.url,{"month":"2026-10"},format="json")
+  self.assertEqual(response.status_code,403)
