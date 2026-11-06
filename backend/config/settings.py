@@ -20,5 +20,37 @@ STATIC_URL="static/"
 DEFAULT_AUTO_FIELD="django.db.models.BigAutoField"
 REST_FRAMEWORK={"DEFAULT_AUTHENTICATION_CLASSES":["rest_framework_simplejwt.authentication.JWTAuthentication"],"DEFAULT_PERMISSION_CLASSES":["rest_framework.permissions.IsAuthenticated"]}
 
+# Document storage: local (default) or private S3-compatible object storage.
 MEDIA_URL="/media/"
-MEDIA_ROOT=BASE_DIR/"media"
+MEDIA_ROOT=Path(os.getenv("DJANGO_MEDIA_ROOT",str(BASE_DIR/"media")))
+
+DOCUMENT_STORAGE_BACKEND=os.getenv("DOCUMENT_STORAGE_BACKEND","local").strip().lower()
+if DOCUMENT_STORAGE_BACKEND == "s3":
+ if not os.getenv("AWS_STORAGE_BUCKET_NAME"):
+  raise RuntimeError("AWS_STORAGE_BUCKET_NAME é obrigatório quando DOCUMENT_STORAGE_BACKEND=s3.")
+ INSTALLED_APPS += ["storages"]
+ STORAGES={
+  "default":{
+   "BACKEND":"storages.backends.s3.S3Storage",
+   "OPTIONS":{
+    "bucket_name":os.environ["AWS_STORAGE_BUCKET_NAME"],
+    "region_name":os.getenv("AWS_S3_REGION_NAME") or None,
+    "endpoint_url":os.getenv("AWS_S3_ENDPOINT_URL") or None,
+    "access_key":os.getenv("AWS_ACCESS_KEY_ID") or None,
+    "secret_key":os.getenv("AWS_SECRET_ACCESS_KEY") or None,
+    "default_acl":None,
+    "querystring_auth":True,
+    "querystring_expire":300,
+    "file_overwrite":False,
+    "addressing_style":os.getenv("AWS_S3_ADDRESSING_STYLE","auto"),
+   },
+  },
+  "staticfiles":{"BACKEND":"django.contrib.staticfiles.storage.StaticFilesStorage"},
+ }
+elif DOCUMENT_STORAGE_BACKEND == "local":
+ STORAGES={
+  "default":{"BACKEND":"django.core.files.storage.FileSystemStorage","OPTIONS":{"location":MEDIA_ROOT}},
+  "staticfiles":{"BACKEND":"django.contrib.staticfiles.storage.StaticFilesStorage"},
+ }
+else:
+ raise RuntimeError("DOCUMENT_STORAGE_BACKEND deve ser 'local' ou 's3'.")
