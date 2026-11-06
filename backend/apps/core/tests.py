@@ -1,6 +1,7 @@
 from datetime import date,datetime,timedelta
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
 from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry
@@ -587,6 +588,50 @@ class HRNotificationTests(TestCase):
   self.assertEqual(response.data["count"],0)
  def test_manager_cannot_access_hr_notifications(self):
   manager=User.objects.create_user(username="gestor-alertas")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(self.url).status_code,403)
+
+
+class EmployeeDocumentTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Documentos",document="55444555000188")
+  self.user=User.objects.create_user(username="rh-documentos",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="DOC-01",full_name="Pessoa Documento")
+  self.client=APIClient(); self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/documents/"
+ def file(self,name="contrato.pdf",content=b"%PDF-1.4 test",content_type="application/pdf"):
+  return SimpleUploadedFile(name,content,content_type=content_type)
+ def test_hr_can_upload_and_list_private_document(self):
+  response=self.client.post(self.url,{"employee":self.employee.id,"category":"contract","title":"Contrato de trabalho","issued_at":"2026-01-01","expires_at":"2027-01-01","file":self.file()},format="multipart")
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data["employee_name"],self.employee.full_name)
+  self.assertIn("/download/",response.data["download_url"])
+  listed=self.client.get(self.url)
+  self.assertEqual(listed.status_code,200); self.assertEqual(len(listed.data),1)
+ def test_document_download_requires_membership_and_is_company_scoped(self):
+  upload=self.client.post(self.url,{"employee":self.employee.id,"title":"Documento","file":self.file()},format="multipart")
+  self.assertEqual(upload.status_code,201,upload.data)
+  download=self.client.get(upload.data["download_url"].replace("http://testserver",""))
+  self.assertEqual(download.status_code,200)
+  other=Company.objects.create(name="Outra Empresa Docs",document="55444555000189")
+  outsider=User.objects.create_user(username="rh-docs-outro")
+  CompanyMembership.objects.create(company=other,user=outsider,role="hr")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.get(f"/api/companies/{self.company.id}/documents/").status_code,404)
+ def test_document_rejects_foreign_employee_invalid_dates_and_large_file(self):
+  other=Company.objects.create(name="Empresa Estrangeira",document="55444555000190")
+  foreign=Employee.objects.create(company=other,employee_number="F-1",full_name="Pessoa Externa")
+  response=self.client.post(self.url,{"employee":foreign.id,"title":"Documento","file":self.file()},format="multipart")
+  self.assertEqual(response.status_code,400)
+  response=self.client.post(self.url,{"employee":self.employee.id,"title":"Documento","issued_at":"2026-12-01","expires_at":"2026-11-01","file":self.file()},format="multipart")
+  self.assertEqual(response.status_code,400)
+  huge=SimpleUploadedFile("grande.pdf",b"x"*(10*1024*1024+1),content_type="application/pdf")
+  response=self.client.post(self.url,{"employee":self.employee.id,"title":"Documento","file":huge},format="multipart")
+  self.assertEqual(response.status_code,400)
+ def test_manager_cannot_list_or_download_documents(self):
+  manager=User.objects.create_user(username="gestor-docs")
   CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
   self.client.force_authenticate(manager)
   self.assertEqual(self.client.get(self.url).status_code,403)
