@@ -134,3 +134,9 @@ class TimeEntryTests(TestCase):
   self.assertTrue(again.data["already_closed"])
   summary=self.client.get(url,{"date":"2026-11-06"})
   self.assertTrue(summary.data["closed"])
+
+ def test_closed_day_rejects_new_time_entries(self):
+  from .models import AttendanceClosure
+  AttendanceClosure.objects.create(company=self.company,attendance_date="2026-11-06",closed_by=self.user)
+  response=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(response.status_code,400)
