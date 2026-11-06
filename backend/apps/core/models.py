@@ -203,3 +203,22 @@ class AttendanceReview(models.Model):
   constraints=[models.UniqueConstraint(fields=["employee","month"],name="uniq_attendance_review_employee_month")]
  def __str__(self):
   return f"{self.employee.full_name} - {self.month:%Y-%m} conferido pelo RH"
+
+
+class AuditEvent(models.Model):
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="audit_events")
+ actor=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="audit_events")
+ action=models.CharField(max_length=80)
+ entity_type=models.CharField(max_length=60)
+ entity_id=models.CharField(max_length=80,blank=True)
+ employee=models.ForeignKey(Employee,on_delete=models.SET_NULL,null=True,blank=True,related_name="audit_events")
+ description=models.CharField(max_length=240)
+ metadata=models.JSONField(default=dict,blank=True)
+ ip_address=models.GenericIPAddressField(null=True,blank=True)
+ user_agent=models.CharField(max_length=500,blank=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ class Meta:
+  ordering=["-created_at","-id"]
+  indexes=[models.Index(fields=["company","-created_at"]),models.Index(fields=["company","action"])]
+ def __str__(self):
+  return f"{self.company.name} - {self.description} - {self.created_at}"
