@@ -46,7 +46,7 @@
   min-width: 0;
 }
 .attendance-report-totals {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 18px 0;
 }
 .attendance-report-totals .stat-card strong {
