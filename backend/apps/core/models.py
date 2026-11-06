@@ -189,3 +189,17 @@ class EmployeeScheduleAssignment(models.Model):
   constraints=[models.UniqueConstraint(fields=["employee","effective_from"],name="uniq_employee_schedule_start")]
  def __str__(self):
   return f"{self.employee.full_name} - {self.schedule.name if self.schedule else 'Sem escala'} desde {self.effective_from}"
+
+
+class AttendanceReview(models.Model):
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="attendance_reviews")
+ employee=models.ForeignKey(Employee,on_delete=models.PROTECT,related_name="attendance_reviews")
+ month=models.DateField(help_text="Primeiro dia da competência conferida.")
+ reviewed_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="attendance_reviews")
+ reviewed_at=models.DateTimeField(auto_now_add=True)
+ notes=models.CharField(max_length=500,blank=True)
+ class Meta:
+  ordering=["-month","employee__full_name"]
+  constraints=[models.UniqueConstraint(fields=["employee","month"],name="uniq_attendance_review_employee_month")]
+ def __str__(self):
+  return f"{self.employee.full_name} - {self.month:%Y-%m} conferido pelo RH"
