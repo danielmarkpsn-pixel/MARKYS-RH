@@ -155,3 +155,28 @@ class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode alterar férias ou afastamentos.")
   serializer.save()
+
+
+class TimeEntryListCreateView(TenantListCreateView):
+ model=TimeEntry
+ serializer_class=TimeEntrySerializer
+ def get_queryset(self):
+  queryset=super().get_queryset().select_related("employee").order_by("-occurred_at","employee__full_name")
+  employee_id=self.request.query_params.get("employee")
+  day=self.request.query_params.get("date")
+  if employee_id:
+   queryset=queryset.filter(employee_id=employee_id)
+  if day:
+   queryset=queryset.filter(occurred_at__date=day)
+  return queryset
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+ @transaction.atomic
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode lançar registros de ponto.")
+  company=Company.objects.select_for_update().get(pk=membership.company_id)
+  serializer.save(company=company)
