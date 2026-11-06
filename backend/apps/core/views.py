@@ -130,7 +130,7 @@ class LeaveRecordListCreateView(TenantListCreateView):
  model=LeaveRecord
  serializer_class=LeaveRecordSerializer
  def get_queryset(self):
-  return super().get_queryset().select_related("employee").order_by("-start_date","employee__full_name")
+  return super().get_queryset().select_related("employee","vacation_period").order_by("-start_date","employee__full_name")
  def get_serializer_context(self):
   context=super().get_serializer_context()
   context["company_id"]=self.kwargs["company_id"]
