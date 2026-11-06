@@ -105,6 +105,13 @@ class LeaveRecordSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if start and end and end<start:
    raise serializers.ValidationError({"end_date":"A data final não pode ser anterior à data inicial."})
+  status=attrs.get("status",getattr(self.instance,"status",LeaveRecord.Status.REQUESTED))
+  if employee and start and end and status!=LeaveRecord.Status.CANCELLED:
+   conflicts=LeaveRecord.objects.filter(employee=employee).exclude(status=LeaveRecord.Status.CANCELLED).filter(start_date__lte=end,end_date__gte=start)
+   if self.instance:
+    conflicts=conflicts.exclude(pk=self.instance.pk)
+   if conflicts.exists():
+    raise serializers.ValidationError({"start_date":"Este período conflita com outro registro de férias ou afastamento do colaborador. Revise as datas existentes."})
   return attrs
 
 
