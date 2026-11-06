@@ -219,6 +219,5 @@ class AuditEvent(models.Model):
  created_at=models.DateTimeField(auto_now_add=True)
  class Meta:
   ordering=["-created_at","-id"]
-  indexes=[models.Index(fields=["company","-created_at"]),models.Index(fields=["company","action"])]
  def __str__(self):
   return f"{self.company.name} - {self.description} - {self.created_at}"
