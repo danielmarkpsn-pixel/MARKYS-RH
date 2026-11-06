@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment
 
 User=get_user_model()
 
@@ -117,4 +117,22 @@ class TimeEntrySerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if employee and not employee.is_active:
    raise serializers.ValidationError({"employee":"Não é possível registrar ponto para colaborador inativo."})
+  return attrs
+
+
+class TimeBankAdjustmentSerializer(serializers.ModelSerializer):
+ employee_name=serializers.CharField(source="employee.full_name",read_only=True)
+ employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ class Meta:
+  model=TimeBankAdjustment
+  fields=["id","employee","employee_name","employee_number","adjustment_date","minutes","reason","created_by","created_at"]
+  read_only_fields=["id","created_by","created_at"]
+ def validate(self,attrs):
+  employee=attrs.get("employee")
+  if employee and employee.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
+  if employee and not employee.is_active:
+   raise serializers.ValidationError({"employee":"Não é possível ajustar o banco de horas de colaborador inativo."})
+  if attrs.get("minutes")==0:
+   raise serializers.ValidationError({"minutes":"O ajuste deve ser diferente de zero."})
   return attrs
