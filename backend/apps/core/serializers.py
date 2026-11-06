@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry
 
 User=get_user_model()
 
@@ -100,4 +100,21 @@ class LeaveRecordSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if start and end and end<start:
    raise serializers.ValidationError({"end_date":"A data final não pode ser anterior à data inicial."})
+  return attrs
+
+
+class TimeEntrySerializer(serializers.ModelSerializer):
+ employee_name=serializers.CharField(source="employee.full_name",read_only=True)
+ employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ class Meta:
+  model=TimeEntry
+  fields=["id","employee","employee_name","employee_number","event_type","occurred_at","notes","created_at"]
+  read_only_fields=["id","created_at"]
+ def validate(self,attrs):
+  company_id=self.context.get("company_id")
+  employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  if employee and employee.company_id!=company_id:
+   raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
+  if employee and not employee.is_active:
+   raise serializers.ValidationError({"employee":"Não é possível registrar ponto para colaborador inativo."})
   return attrs
