@@ -1,6 +1,7 @@
 from datetime import date,datetime,timedelta
 from django.contrib.auth import get_user_model
-from django.test import TestCase\nfrom django.utils import timezone
+from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry
 
