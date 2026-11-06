@@ -1,4 +1,4 @@
-from django.db import connection,transaction
+from django.db import connection,transaction,models
 from django.shortcuts import get_object_or_404
 from datetime import date,datetime,timedelta
 from django.utils import timezone
@@ -254,7 +254,7 @@ def attendance_daily_summary(request,company_id):
     in_break=False
   incomplete=start is not None or in_break
   scheduled=employee_is_scheduled(employee,target_date)
-  start_time,daily_minutes,tolerance=employee_schedule_values(employee)
+  start_time,daily_minutes,tolerance=employee_schedule_values(employee,target_date)
   delay=0
   if first_in and scheduled:
    local_in=timezone.localtime(first_in) if timezone.is_aware(first_in) else first_in
@@ -299,12 +299,22 @@ class WorkScheduleListCreateView(TenantListCreateView):
   serializer.save(company=membership.company)
 
 
+def schedule_assignment_for_day(employee,day):
+ return EmployeeScheduleAssignment.objects.filter(employee=employee,effective_from__lte=day).filter(models.Q(effective_to__isnull=True)|models.Q(effective_to__gte=day)).select_related("schedule").order_by("-effective_from").first()
+
+
+def employee_schedule_for_day(employee,day):
+ assignment=schedule_assignment_for_day(employee,day)
+ return assignment.schedule if assignment else employee.work_schedule
+
+
 def employee_is_scheduled(employee,day):
- schedule=employee.work_schedule
+ schedule=employee_schedule_for_day(employee,day)
  if not schedule:
   return day.weekday()<5
  if schedule.schedule_type=="12x36":
-  anchor=employee.schedule_cycle_anchor
+  assignment=schedule_assignment_for_day(employee,day)
+  anchor=assignment.cycle_anchor if assignment else employee.schedule_cycle_anchor
   if not anchor: return False
   cycle=max(1,schedule.cycle_work_days+schedule.cycle_rest_days)
   offset=(day-anchor).days % cycle
@@ -313,8 +323,8 @@ def employee_is_scheduled(employee,day):
  return day.weekday() in weekdays
 
 
-def employee_schedule_values(employee):
- schedule=employee.work_schedule
+def employee_schedule_values(employee,day=None):
+ schedule=employee_schedule_for_day(employee,day) if day else employee.work_schedule
  if not schedule:
   return employee.work_start_time,employee.daily_work_minutes,employee.tolerance_minutes
  return schedule.start_time,schedule.daily_work_minutes,schedule.tolerance_minutes
@@ -404,7 +414,7 @@ def attendance_monthly_summary(request,company_id):
    if saw_in and saw_out and start is None and not in_break and not invalid:
     actual+=worked
     if employee_is_scheduled(employee,day):
-     _,daily_minutes,_=employee_schedule_values(employee)
+     _,daily_minutes,_=employee_schedule_values(employee,day)
      expected+=daily_minutes
     complete_days+=1
    else:
