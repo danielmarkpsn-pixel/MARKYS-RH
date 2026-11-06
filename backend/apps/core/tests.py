@@ -140,3 +140,37 @@ class TimeEntryTests(TestCase):
   AttendanceClosure.objects.create(company=self.company,attendance_date="2026-11-06",closed_by=self.user)
   response=self.client.post(self.url,self.payload(),format="json")
   self.assertEqual(response.status_code,400)
+
+
+class TimeBankAndMonthlyReportTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Banco",document="33444555000180")
+  self.user=User.objects.create_user(username="rh-banco",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="B-001",full_name="Pessoa Banco",daily_work_minutes=480)
+  self.client=APIClient()
+  self.client.force_authenticate(self.user)
+  self.adjustment_url=f"/api/companies/{self.company.id}/time-bank-adjustments/"
+  self.report_url=f"/api/companies/{self.company.id}/attendance/monthly-summary/?month=2026-11"
+ def test_monthly_report_sums_complete_days_and_adjustments(self):
+  from .models import TimeEntry,TimeBankAdjustment
+  for event,at in [("clock_in","2026-11-06T08:00:00-04:00"),("clock_out","2026-11-06T17:00:00-04:00")]:
+   TimeEntry.objects.create(company=self.company,employee=self.employee,event_type=event,occurred_at=at)
+  TimeBankAdjustment.objects.create(company=self.company,employee=self.employee,adjustment_date="2026-11-06",minutes=30,reason="Compensação autorizada",created_by=self.user)
+  response=self.client.get(self.report_url)
+  self.assertEqual(response.status_code,200)
+  row=response.data["employees"][0]
+  self.assertEqual(row["worked_minutes"],540)
+  self.assertEqual(row["expected_minutes"],480)
+  self.assertEqual(row["bank_balance_minutes"],90)
+  self.assertEqual(row["complete_days"],1)
+ def test_hr_can_create_adjustment_and_foreign_employee_is_rejected(self):
+  response=self.client.post(self.adjustment_url,{"employee":self.employee.id,"adjustment_date":"2026-11-06","minutes":45,"reason":"Ajuste autorizado"},format="json")
+  self.assertEqual(response.status_code,201)
+  other=Company.objects.create(name="Empresa Externa Banco",document="33444555000181")
+  foreign=Employee.objects.create(company=other,employee_number="EXT-1",full_name="Externo")
+  rejected=self.client.post(self.adjustment_url,{"employee":foreign.id,"adjustment_date":"2026-11-06","minutes":45,"reason":"Teste"},format="json")
+  self.assertEqual(rejected.status_code,400)
+ def test_zero_adjustment_is_rejected(self):
+  response=self.client.post(self.adjustment_url,{"employee":self.employee.id,"adjustment_date":"2026-11-06","minutes":0,"reason":"Ajuste zero"},format="json")
+  self.assertEqual(response.status_code,400)
