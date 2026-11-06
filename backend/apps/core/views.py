@@ -214,12 +214,21 @@ def attendance_daily_summary(request,company_id):
  except (TypeError,ValueError): raise ValidationError({"date":"Informe uma data válida no formato AAAA-MM-DD."})
  closure=AttendanceClosure.objects.filter(company=membership.company,attendance_date=target_date).select_related("closed_by").first()
  employees=Employee.objects.filter(company=membership.company,is_active=True).select_related("work_schedule").order_by("full_name")
- all_entries=TimeEntry.objects.filter(company=membership.company,employee__is_active=True,occurred_at__date=target_date).select_related("employee").order_by("employee_id","occurred_at","id")
+ all_entries=TimeEntry.objects.filter(company=membership.company,employee__is_active=True,occurred_at__date__gte=target_date,occurred_at__date__lte=target_date+timedelta(days=1)).select_related("employee").order_by("employee_id","occurred_at","id")
  grouped={}
- for entry in all_entries: grouped.setdefault(entry.employee_id,[]).append(entry)
+ for entry in all_entries:
+  local_entry=timezone.localtime(entry.occurred_at) if timezone.is_aware(entry.occurred_at) else entry.occurred_at
+  grouped.setdefault(entry.employee_id,[]).append((entry,local_entry))
  rows=[]
  for employee in employees:
-  entries=grouped.get(employee.id,[])
+  schedule=employee_schedule_for_day(employee,target_date)
+  overnight=bool(schedule and schedule.end_time<=schedule.start_time)
+  entries=[]
+  for entry,local_entry in grouped.get(employee.id,[]):
+   if local_entry.date()==target_date:
+    entries.append(entry)
+   elif overnight and local_entry.date()==target_date+timedelta(days=1) and local_entry.time()<=schedule.end_time:
+    entries.append(entry)
   start=None
   worked=0
   first_in=None
