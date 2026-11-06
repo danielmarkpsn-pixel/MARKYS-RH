@@ -162,13 +162,7 @@ class VacationPeriodSerializer(serializers.ModelSerializer):
    if conflicts.exists():
     raise serializers.ValidationError({"acquisition_start":"Este período aquisitivo se sobrepõe a outro período cadastrado para o colaborador."})
   if self.instance:
-   allocated=self.instance.leave_records.exclude(status=LeaveRecord.Status.CANCELLED).aggregate(
-    total=__import__("django").db.models.Sum(__import__("django").db.models.ExpressionWrapper(
-     __import__("django").db.models.F("end_date")-__import__("django").db.models.F("start_date"),
-     output_field=__import__("django").db.models.DurationField()
-    ))
-   )["total"]
-   allocated_days=(allocated.days+1) if allocated else 0
+   allocated_days=sum((item.end_date-item.start_date).days+1 for item in self.instance.leave_records.exclude(status=LeaveRecord.Status.CANCELLED))
    entitlement=attrs.get("entitlement_days",self.instance.entitlement_days)
    if allocated_days>entitlement:
     raise serializers.ValidationError({"entitlement_days":"Os dias de direito não podem ficar abaixo dos dias já reservados ou utilizados."})
