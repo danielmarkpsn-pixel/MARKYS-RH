@@ -201,7 +201,7 @@ class EmployeeLeaveHistoryView(generics.ListAPIView):
 
 class VacationPeriodListCreateView(TenantListCreateView):
  model=VacationPeriod
- serializer_class=VacationPeriodSerializer
+ serializer_class=VacationPeriodSerializer,EmployeeDocumentSerializer
  def get_queryset(self):
   return super().get_queryset().select_related("employee").prefetch_related("leave_records").order_by("-acquisition_start","employee__full_name")
  def get_serializer_context(self):
@@ -742,6 +742,13 @@ def company_hr_notifications(request,company_id):
    title="Período aquisitivo próximo do encerramento"
    message=f"{period.employee.full_name}: período encerra em {period.acquisition_end:%d/%m/%Y}; saldo disponível de {available} dia(s)."
   sync_hr_notification(company,"vacation_period",f"vacation-period:{period.id}",title,message,period.acquisition_end,period.employee)
+ for document in EmployeeDocument.objects.filter(company=company,employee__is_active=True,expires_at__isnull=False,expires_at__lte=today+timedelta(days=60)).select_related("employee"):
+  remaining=(document.expires_at-today).days
+  if remaining<0:
+   title="Documento vencido"; message=f"{document.employee.full_name}: o documento \"{document.title}\" venceu em {document.expires_at:%d/%m/%Y}."
+  else:
+   title="Documento próximo do vencimento"; message=f"{document.employee.full_name}: o documento \"{document.title}\" vence em {document.expires_at:%d/%m/%Y}."
+  sync_hr_notification(company,"document_expiry",f"document-expiry:{document.id}",title,message,document.expires_at,document.employee)
  for leave in LeaveRecord.objects.filter(company=company,employee__is_active=True,status__in=[LeaveRecord.Status.REQUESTED,LeaveRecord.Status.APPROVED],start_date__gte=today,start_date__lte=today+timedelta(days=30)).select_related("employee"):
   sync_hr_notification(company,"upcoming_leave",f"leave-start:{leave.id}",f"{leave.get_kind_display()} programado",f"{leave.employee.full_name}: {leave.get_kind_display().lower()} com início em {leave.start_date:%d/%m/%Y} ({leave.get_status_display().lower()}).",leave.start_date,leave.employee)
  if not AttendanceClosure.objects.filter(company=company,attendance_date=today).exists():
