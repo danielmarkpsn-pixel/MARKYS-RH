@@ -84,9 +84,11 @@ export default function App() {
         request<Department[]>(`companies/${id}/departments/`, access),
         request<Unit[]>(`companies/${id}/units/`, access),
         request<LeaveRecord[]>(`companies/${id}/leaves/`, access),
-        request<TimeEntry[]>(`companies/${id}/time-entries/`, access)
+        request<TimeEntry[]>(`companies/${id}/time-entries/`, access),
+        request<TimeBankReport>(`companies/${id}/attendance/monthly-summary/?month=${monthlyMonth}`, access),
+        request<AttendanceSummary>(`companies/${id}/attendance/daily-summary/?date=${attendanceDate}`, access)
       ]);
-      setEmployees(rows); setDepartments(departmentRows); setUnits(unitRows); setLeaveRecords(leaveRows); setTimeEntries(timeRows);
+      setEmployees(rows); setDepartments(departmentRows); setUnits(unitRows); setLeaveRecords(leaveRows); setTimeEntries(timeRows); setMonthlyReport(monthlyRows); setAttendanceSummary(dailyRows);
     }
   }
 
