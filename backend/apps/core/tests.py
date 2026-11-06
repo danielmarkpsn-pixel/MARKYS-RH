@@ -1,8 +1,8 @@
-from datetime import date
+from datetime import date,datetime,timedelta
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase\nfrom django.utils import timezone
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry
 
 User=get_user_model()
 
@@ -542,6 +542,50 @@ class AuditEventTests(TestCase):
   self.assertEqual(self.client.get(self.url).data["count"],0)
  def test_manager_cannot_read_audit_events(self):
   manager=User.objects.create_user(username="gestor-auditoria")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(self.url).status_code,403)
+
+
+class HRNotificationTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Alertas",document="66778899000122")
+  self.user=User.objects.create_user(username="rh-alertas",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="AL-01",full_name="Pessoa Alertada")
+  self.client=APIClient()
+  self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/notifications/"
+ def test_generates_vacation_leave_and_incomplete_punch_alerts(self):
+  today=timezone.localdate()
+  VacationPeriod.objects.create(company=self.company,employee=self.employee,acquisition_start=today-timedelta(days=355),acquisition_end=today+timedelta(days=10),entitlement_days=30)
+  LeaveRecord.objects.create(company=self.company,employee=self.employee,kind=LeaveRecord.Kind.VACATION,start_date=today+timedelta(days=5),end_date=today+timedelta(days=10),status=LeaveRecord.Status.APPROVED)
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type=TimeEntry.EventType.CLOCK_IN,occurred_at=timezone.now())
+  response=self.client.get(self.url)
+  self.assertEqual(response.status_code,200)
+  categories={item["category"] for item in response.data["results"]}
+  self.assertIn("vacation_period",categories)
+  self.assertIn("upcoming_leave",categories)
+  self.assertIn("incomplete_punch",categories)
+  self.assertEqual(response.data["unread_count"],3)
+ def test_notification_can_be_marked_read_and_all_marked_read(self):
+  notification=HRNotification.objects.create(company=self.company,category="pending_review",unique_key="review:1",title="Conferência pendente",message="Verificar espelho")
+  response=self.client.post(self.url,{"id":notification.id},format="json")
+  self.assertEqual(response.status_code,200)
+  notification.refresh_from_db()
+  self.assertTrue(notification.is_read)
+  HRNotification.objects.create(company=self.company,category="pending_review",unique_key="review:2",title="Outra conferência",message="Verificar espelho")
+  self.assertEqual(self.client.post(self.url,{"mark_all":True},format="json").status_code,200)
+  self.assertFalse(HRNotification.objects.filter(company=self.company,is_active=True,is_read=False).exists())
+ def test_notifications_are_isolated_by_company(self):
+  other=Company.objects.create(name="Outra Empresa Alertas",document="88778899000144")
+  foreign_user=User.objects.create_user(username="rh-alertas-outra")
+  CompanyMembership.objects.create(company=other,user=foreign_user,role="hr")
+  HRNotification.objects.create(company=other,category="pending_review",unique_key="other:1",title="Privado",message="Não deve aparecer")
+  response=self.client.get(self.url)
+  self.assertEqual(response.data["count"],0)
+ def test_manager_cannot_access_hr_notifications(self):
+  manager=User.objects.create_user(username="gestor-alertas")
   CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
   self.client.force_authenticate(manager)
   self.assertEqual(self.client.get(self.url).status_code,403)
