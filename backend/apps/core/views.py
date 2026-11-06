@@ -371,11 +371,16 @@ def attendance_monthly_summary(request,company_id):
  except (ValueError,AttributeError):
   raise ValidationError({"month":"Informe um mês válido no formato AAAA-MM."})
  employees=Employee.objects.filter(company=membership.company).select_related("work_schedule").order_by("full_name")
- entries=TimeEntry.objects.filter(company=membership.company,occurred_at__date__gte=month_start,occurred_at__date__lt=month_end).select_related("employee").order_by("employee_id","occurred_at","id")
+ entries=TimeEntry.objects.filter(company=membership.company,occurred_at__date__gte=month_start-timedelta(days=1),occurred_at__date__lte=month_end).select_related("employee").order_by("employee_id","occurred_at","id")
  grouped={}
  for entry in entries:
   entry_local=timezone.localtime(entry.occurred_at) if timezone.is_aware(entry.occurred_at) else entry.occurred_at
-  grouped.setdefault((entry.employee_id,entry_local.date()),[]).append(entry)
+  shift_day=entry_local.date()
+  previous_day=shift_day-timedelta(days=1)
+  schedule=employee_schedule_for_day(entry.employee,previous_day)
+  if schedule and schedule.end_time<=schedule.start_time and entry_local.time()<=schedule.end_time:
+   shift_day=previous_day
+  grouped.setdefault((entry.employee_id,shift_day),[]).append(entry)
  adjustments=TimeBankAdjustment.objects.filter(company=membership.company,adjustment_date__gte=month_start,adjustment_date__lt=month_end)
  adjustment_totals={}
  for item in adjustments:
@@ -387,7 +392,7 @@ def attendance_monthly_summary(request,company_id):
   complete_days=0
   incomplete_days=0
   for (employee_id,day),day_entries in grouped.items():
-   if employee_id!=employee.id: continue
+   if employee_id!=employee.id or day<month_start or day>=month_end: continue
    worked=0
    start=None
    in_break=False
