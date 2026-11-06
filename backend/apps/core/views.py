@@ -7,8 +7,8 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -204,7 +204,7 @@ def attendance_daily_summary(request,company_id):
  try: target_date=date.fromisoformat(raw_date) if raw_date else timezone.localdate()
  except (TypeError,ValueError): raise ValidationError({"date":"Informe uma data válida no formato AAAA-MM-DD."})
  closure=AttendanceClosure.objects.filter(company=membership.company,attendance_date=target_date).select_related("closed_by").first()
- employees=Employee.objects.filter(company=membership.company,is_active=True).order_by("full_name")
+ employees=Employee.objects.filter(company=membership.company,is_active=True).select_related("work_schedule").order_by("full_name")
  all_entries=TimeEntry.objects.filter(company=membership.company,employee__is_active=True,occurred_at__date=target_date).select_related("employee").order_by("employee_id","occurred_at","id")
  grouped={}
  for entry in all_entries: grouped.setdefault(entry.employee_id,[]).append(entry)
@@ -235,16 +235,53 @@ def attendance_daily_summary(request,company_id):
      start=None
     in_break=False
   incomplete=start is not None or in_break
+  scheduled=employee_is_scheduled(employee,target_date)
+  start_time,daily_minutes,tolerance=employee_schedule_values(employee)
   delay=0
-  if first_in:
+  if first_in and scheduled:
    local_in=timezone.localtime(first_in) if timezone.is_aware(first_in) else first_in
-   expected=datetime.combine(target_date,employee.work_start_time)
+   expected=datetime.combine(target_date,start_time)
    actual=datetime.combine(target_date,local_in.time())
-   delay=max(0,int((actual-expected).total_seconds()//60)-employee.tolerance_minutes)
-  target=employee.daily_work_minutes
-  rows.append({"employee":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"events":[{"id":e.id,"event_type":e.event_type,"occurred_at":e.occurred_at,"notes":e.notes} for e in entries],"worked_minutes":worked,"expected_minutes":target,"delay_minutes":delay,"overtime_minutes":max(0,worked-target),"incomplete":incomplete,"status":"Incompleto" if incomplete else ("Sem marcações" if not entries else "Apurado")})
+   delay=max(0,int((actual-expected).total_seconds()//60)-tolerance)
+  target=daily_minutes if scheduled else 0
+  status="Incompleto" if incomplete else ("Folga programada" if not scheduled and not entries else ("Sem marcações" if not entries else "Apurado"))
+  rows.append({"employee":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"events":[{"id":e.id,"event_type":e.event_type,"occurred_at":e.occurred_at,"notes":e.notes} for e in entries],"worked_minutes":worked,"expected_minutes":target,"delay_minutes":delay,"overtime_minutes":max(0,worked-target) if scheduled else worked,"incomplete":incomplete,"status":status,"scheduled":scheduled})
  return Response({"date":target_date.isoformat(),"closed":bool(closure),"closed_at":closure.closed_at if closure else None,"closed_by":(closure.closed_by.get_full_name() or closure.closed_by.get_username()) if closure else None,"employees":rows})
 
+
+
+
+class WorkScheduleListCreateView(TenantListCreateView):
+ model=WorkSchedule
+ serializer_class=WorkScheduleSerializer
+ def get_queryset(self):
+  return super().get_queryset().order_by("name")
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode cadastrar escalas.")
+  serializer.save(company=membership.company)
+
+
+def employee_is_scheduled(employee,day):
+ schedule=employee.work_schedule
+ if not schedule:
+  return day.weekday()<5
+ if schedule.schedule_type=="12x36":
+  anchor=employee.schedule_cycle_anchor
+  if not anchor: return False
+  cycle=max(1,schedule.cycle_work_days+schedule.cycle_rest_days)
+  offset=(day-anchor).days % cycle
+  return offset<schedule.cycle_work_days
+ weekdays=schedule.weekdays or [0,1,2,3,4]
+ return day.weekday() in weekdays
+
+
+def employee_schedule_values(employee):
+ schedule=employee.work_schedule
+ if not schedule:
+  return employee.work_start_time,employee.daily_work_minutes,employee.tolerance_minutes
+ return schedule.start_time,schedule.daily_work_minutes,schedule.tolerance_minutes
 
 class TimeBankAdjustmentListCreateView(TenantListCreateView):
  model=TimeBankAdjustment
@@ -281,7 +318,7 @@ def attendance_monthly_summary(request,company_id):
   month_end=date(year+1,1,1) if month_number==12 else date(year,month_number+1,1)
  except (ValueError,AttributeError):
   raise ValidationError({"month":"Informe um mês válido no formato AAAA-MM."})
- employees=Employee.objects.filter(company=membership.company).order_by("full_name")
+ employees=Employee.objects.filter(company=membership.company).select_related("work_schedule").order_by("full_name")
  entries=TimeEntry.objects.filter(company=membership.company,occurred_at__date__gte=month_start,occurred_at__date__lt=month_end).select_related("employee").order_by("employee_id","occurred_at","id")
  grouped={}
  for entry in entries:
@@ -330,7 +367,9 @@ def attendance_monthly_summary(request,company_id):
      saw_out=True
    if saw_in and saw_out and start is None and not in_break and not invalid:
     actual+=worked
-    expected+=employee.daily_work_minutes
+    if employee_is_scheduled(employee,day):
+     _,daily_minutes,_=employee_schedule_values(employee)
+     expected+=daily_minutes
     complete_days+=1
    else:
     incomplete_days+=1
