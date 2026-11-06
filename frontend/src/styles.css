@@ -6,3 +6,24 @@
 .action-button{padding:7px 11px;font-size:10px;white-space:nowrap}
 
 .modal textarea{width:100%;border:1px solid #dce5ed;border-radius:8px;padding:11px 13px;outline:none;background:#fff;color:#263d52;font-size:13px;resize:vertical;min-height:82px}
+
+.vacation-calendar-panel{overflow:hidden}
+.calendar-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.calendar-controls>strong{text-transform:capitalize;min-width:150px;text-align:center;color:#203b55}
+.calendar-controls .icon-button{width:36px;height:36px;padding:0;display:grid;place-items:center}
+.vacation-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin-top:16px}
+.calendar-weekday{text-align:center;font-size:10px;font-weight:800;letter-spacing:.06em;color:#8293a4;padding:8px 2px}
+.calendar-day{min-width:0;min-height:94px;border:1px solid #e5edf3;border-radius:10px;background:#fff;color:#29445c;padding:8px;display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.calendar-day:hover{border-color:#8ab8dc;background:#f6fbff}
+.calendar-day.selected{border:2px solid #3688c9;background:#eef7ff;padding:7px}
+.calendar-day.outside-month{opacity:.42;background:#f8fafc}
+.calendar-day.has-events{background:#f7fbff}
+.calendar-day-number{font-size:13px;font-weight:800}
+.calendar-event-count{font-size:9px;font-weight:700;color:#2875ad}
+.calendar-day-names{display:flex;flex-direction:column;gap:2px;max-width:100%;width:100%}
+.calendar-day-names small{font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#526b80;background:#e8f2fa;border-radius:4px;padding:2px 4px}
+.calendar-legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;color:#687f92;font-size:11px}
+.calendar-legend span{display:flex;align-items:center;gap:7px}
+.legend-dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#3387c5}
+.legend-dot.pending{background:#e6a23c}
+@media(max-width:700px){.vacation-calendar-grid{gap:3px}.calendar-day{min-height:66px;padding:5px;border-radius:6px}.calendar-day.selected{padding:4px}.calendar-day-number{font-size:11px}.calendar-event-count{font-size:8px}.calendar-day-names small{font-size:8px;padding:1px 2px}.calendar-weekday{font-size:8px;padding:5px 0}.calendar-controls{width:100%;justify-content:space-between}.calendar-controls>strong{min-width:0;font-size:12px}}
