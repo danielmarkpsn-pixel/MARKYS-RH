@@ -61,13 +61,14 @@ export default function App() {
     if (memberships.length) {
       const id = memberships[0].company;
       setCompanyId(id);
-      const [rows, departmentRows, unitRows, leaveRows] = await Promise.all([
+      const [rows, departmentRows, unitRows, leaveRows, timeRows] = await Promise.all([
         request<Employee[]>(`companies/${id}/employees/`, access),
         request<Department[]>(`companies/${id}/departments/`, access),
         request<Unit[]>(`companies/${id}/units/`, access),
-        request<LeaveRecord[]>(`companies/${id}/leaves/`, access)
+        request<LeaveRecord[]>(`companies/${id}/leaves/`, access),
+        request<TimeEntry[]>(`companies/${id}/time-entries/`, access)
       ]);
-      setEmployees(rows); setDepartments(departmentRows); setUnits(unitRows); setLeaveRecords(leaveRows);
+      setEmployees(rows); setDepartments(departmentRows); setUnits(unitRows); setLeaveRecords(leaveRows); setTimeEntries(timeRows);
     }
   }
 
