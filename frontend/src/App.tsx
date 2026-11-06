@@ -84,7 +84,7 @@ export default function App() {
     try {
       await request(`companies/${companyId}/employees/`, token.access, { method: "POST", body: JSON.stringify({
         employee_number: form.get("employee_number"), full_name: form.get("full_name"), email: form.get("email"),
-        job_title: form.get("job_title"), hire_date: form.get("hire_date"), birth_date: form.get("birth_date") || null,
+        job_title: form.get("job_title"), department: form.get("department") || null, unit: form.get("unit") || null, hire_date: form.get("hire_date"), birth_date: form.get("birth_date") || null,
         weekly_hours: form.get("weekly_hours")
       }) });
       const rows = await request<Employee[]>(`companies/${companyId}/employees/`, token.access);
