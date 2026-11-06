@@ -309,6 +309,27 @@ class TimeBankAndMonthlyReportTests(TestCase):
   self.assertEqual(row["expected_minutes"],480)
   self.assertEqual(row["bank_balance_minutes"],90)
   self.assertEqual(row["complete_days"],1)
+ def test_monthly_report_sums_delay_and_overtime_from_complete_days(self):
+  from .models import TimeEntry
+  for event,at in [("clock_in","2026-11-06T08:20:00-04:00"),("clock_out","2026-11-06T18:20:00-04:00")]:
+   TimeEntry.objects.create(company=self.company,employee=self.employee,event_type=event,occurred_at=at)
+  response=self.client.get(self.report_url)
+  self.assertEqual(response.status_code,200)
+  row=response.data["employees"][0]
+  self.assertEqual(row["delay_minutes"],10)
+  self.assertEqual(row["overtime_minutes"],120)
+  self.assertEqual(row["worked_minutes"],600)
+
+ def test_incomplete_day_does_not_add_monthly_delay_or_overtime(self):
+  from .models import TimeEntry
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type="clock_in",occurred_at="2026-11-06T09:00:00-04:00")
+  response=self.client.get(self.report_url)
+  self.assertEqual(response.status_code,200)
+  row=response.data["employees"][0]
+  self.assertEqual(row["incomplete_days"],1)
+  self.assertEqual(row["delay_minutes"],0)
+  self.assertEqual(row["overtime_minutes"],0)
+
  def test_monthly_report_groups_overnight_exit_with_shift_start_date(self):
   from .models import TimeEntry,WorkSchedule
   schedule=WorkSchedule.objects.create(company=self.company,name="Noturno mensal",schedule_type="fixed",start_time="19:00",end_time="07:00",daily_work_minutes=720)
