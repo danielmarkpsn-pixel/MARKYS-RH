@@ -28,7 +28,11 @@ export default function App() {
   });
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyId, setCompanyId] = useState<number | null>(null);
-  const [employees, setEmployees] = useState<Employee[]>([]);\n  const [departments, setDepartments] = useState<Department[]>([]);\n  const [units, setUnits] = useState<Unit[]>([]);\n  const [showDepartmentForm, setShowDepartmentForm] = useState(false);\n  const [showUnitForm, setShowUnitForm] = useState(false);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [showDepartmentForm, setShowDepartmentForm] = useState(false);
+  const [showUnitForm, setShowUnitForm] = useState(false);
   const [page, setPage] = useState("Início");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [loading, setLoading] = useState(false);
