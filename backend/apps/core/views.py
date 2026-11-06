@@ -132,10 +132,6 @@ class LeaveRecordListCreateView(TenantListCreateView):
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode cadastrar férias ou afastamentos.")
   company=Company.objects.select_for_update().get(pk=membership.company_id)
-  occurred_at=serializer.validated_data["occurred_at"]
-  entry_date=timezone.localtime(occurred_at).date() if timezone.is_aware(occurred_at) else occurred_at.date()
-  if AttendanceClosure.objects.filter(company=company,attendance_date=entry_date).exists():
-   raise ValidationError({"date":"A frequência desta data já foi fechada. Reabra mediante procedimento administrativo autorizado."})
   serializer.save(company=company)
 
 class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
