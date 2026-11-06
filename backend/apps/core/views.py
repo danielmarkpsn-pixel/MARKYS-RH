@@ -7,8 +7,8 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -244,3 +244,96 @@ def attendance_daily_summary(request,company_id):
   target=employee.daily_work_minutes
   rows.append({"employee":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"events":[{"id":e.id,"event_type":e.event_type,"occurred_at":e.occurred_at,"notes":e.notes} for e in entries],"worked_minutes":worked,"expected_minutes":target,"delay_minutes":delay,"overtime_minutes":max(0,worked-target),"incomplete":incomplete,"status":"Incompleto" if incomplete else ("Sem marcações" if not entries else "Apurado")})
  return Response({"date":target_date.isoformat(),"closed":bool(closure),"closed_at":closure.closed_at if closure else None,"closed_by":(closure.closed_by.get_full_name() or closure.closed_by.get_username()) if closure else None,"employees":rows})
+
+
+class TimeBankAdjustmentListCreateView(TenantListCreateView):
+ model=TimeBankAdjustment
+ serializer_class=TimeBankAdjustmentSerializer
+ def get_queryset(self):
+  queryset=super().get_queryset().select_related("employee","created_by")
+  month=self.request.query_params.get("month")
+  if month:
+   try: year,month_number=[int(part) for part in month.split("-")]
+   except (ValueError,AttributeError): raise ValidationError({"month":"Use o formato AAAA-MM."})
+   if month_number<1 or month_number>12: raise ValidationError({"month":"Mês inválido."})
+   queryset=queryset.filter(adjustment_date__year=year,adjustment_date__month=month_number)
+  return queryset
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode ajustar o banco de horas.")
+  serializer.save(company=membership.company,created_by=self.request.user)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def attendance_monthly_summary(request,company_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ raw_month=request.query_params.get("month")
+ try:
+  year,month_number=[int(part) for part in raw_month.split("-")] if raw_month else [timezone.localdate().year,timezone.localdate().month]
+  if month_number<1 or month_number>12: raise ValueError()
+  month_start=date(year,month_number,1)
+  month_end=date(year+1,1,1) if month_number==12 else date(year,month_number+1,1)
+ except (ValueError,AttributeError):
+  raise ValidationError({"month":"Informe um mês válido no formato AAAA-MM."})
+ employees=Employee.objects.filter(company=membership.company).order_by("full_name")
+ entries=TimeEntry.objects.filter(company=membership.company,occurred_at__date__gte=month_start,occurred_at__date__lt=month_end).select_related("employee").order_by("employee_id","occurred_at","id")
+ grouped={}
+ for entry in entries:
+  entry_local=timezone.localtime(entry.occurred_at) if timezone.is_aware(entry.occurred_at) else entry.occurred_at
+  grouped.setdefault((entry.employee_id,entry_local.date()),[]).append(entry)
+ adjustments=TimeBankAdjustment.objects.filter(company=membership.company,adjustment_date__gte=month_start,adjustment_date__lt=month_end)
+ adjustment_totals={}
+ for item in adjustments:
+  adjustment_totals[item.employee_id]=adjustment_totals.get(item.employee_id,0)+item.minutes
+ rows=[]
+ for employee in employees:
+  actual=0
+  expected=0
+  complete_days=0
+  incomplete_days=0
+  for (employee_id,day),day_entries in grouped.items():
+   if employee_id!=employee.id: continue
+   worked=0
+   start=None
+   in_break=False
+   saw_in=False
+   saw_out=False
+   invalid=False
+   for entry in day_entries:
+    if entry.event_type=="clock_in":
+     if start is not None: invalid=True
+     start=entry.occurred_at
+     in_break=False
+     saw_in=True
+    elif entry.event_type=="break_start":
+     if start is None: invalid=True
+     else:
+      worked+=max(0,int((entry.occurred_at-start).total_seconds()//60))
+      start=None
+     in_break=True
+    elif entry.event_type=="break_end":
+     if start is not None or not in_break: invalid=True
+     else: start=entry.occurred_at
+     in_break=False
+    elif entry.event_type=="clock_out":
+     if start is None: invalid=True
+     else:
+      worked+=max(0,int((entry.occurred_at-start).total_seconds()//60))
+      start=None
+     in_break=False
+     saw_out=True
+   if saw_in and saw_out and start is None and not in_break and not invalid:
+    actual+=worked
+    expected+=employee.daily_work_minutes
+    complete_days+=1
+   else:
+    incomplete_days+=1
+  adjustment=adjustment_totals.get(employee.id,0)
+  rows.append({"employee":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"complete_days":complete_days,"incomplete_days":incomplete_days,"worked_minutes":actual,"expected_minutes":expected,"calculated_balance_minutes":actual-expected,"adjustment_minutes":adjustment,"bank_balance_minutes":actual-expected+adjustment})
+ return Response({"month":month_start.strftime("%Y-%m"),"employees":rows,"calculation_note":"O saldo automático considera somente dias com marcações completas. Dias sem marcação não são presumidos como falta; ajustes manuais exigem justificativa."})
