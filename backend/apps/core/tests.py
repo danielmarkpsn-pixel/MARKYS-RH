@@ -81,3 +81,35 @@ class LeaveRecordTests(TestCase):
   response=self.client.get(self.url)
   self.assertEqual(response.status_code,200)
   self.assertEqual(len(response.data),0)
+
+
+class TimeEntryTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Ponto",document="22333444000191")
+  self.user=User.objects.create_user(username="rh-ponto",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="P-001",full_name="Colaborador Ponto")
+  self.client=APIClient()
+  self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/time-entries/"
+ def payload(self,**overrides):
+  data={"employee":self.employee.id,"event_type":"clock_in","occurred_at":"2026-11-06T08:00:00-04:00","notes":"Registro manual"}
+  data.update(overrides)
+  return data
+ def test_hr_can_create_time_entry(self):
+  response=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(response.status_code,201)
+  self.assertEqual(response.data["employee_name"],"Colaborador Ponto")
+ def test_cannot_register_employee_from_another_company(self):
+  other=Company.objects.create(name="Empresa Externa",document="22333444000192")
+  foreign=Employee.objects.create(company=other,employee_number="E-001",full_name="Pessoa Externa")
+  response=self.client.post(self.url,self.payload(employee=foreign.id),format="json")
+  self.assertEqual(response.status_code,400)
+ def test_list_is_scoped_to_company(self):
+  other=Company.objects.create(name="Empresa Externa",document="22333444000192")
+  foreign=Employee.objects.create(company=other,employee_number="E-001",full_name="Pessoa Externa")
+  from .models import TimeEntry
+  TimeEntry.objects.create(company=other,employee=foreign,event_type="clock_in",occurred_at="2026-11-06T08:00:00Z")
+  response=self.client.get(self.url)
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(len(response.data),0)
