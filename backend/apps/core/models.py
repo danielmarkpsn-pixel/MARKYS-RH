@@ -52,6 +52,9 @@ class Employee(models.Model):
  birth_date=models.DateField(null=True,blank=True)
  hire_date=models.DateField(null=True,blank=True)
  weekly_hours=models.DecimalField(max_digits=5,decimal_places=2,default=40)
+ work_start_time=models.TimeField(default="08:00")
+ daily_work_minutes=models.PositiveSmallIntegerField(default=480)
+ tolerance_minutes=models.PositiveSmallIntegerField(default=10)
  is_active=models.BooleanField(default=True)
  created_at=models.DateTimeField(auto_now_add=True)
  updated_at=models.DateTimeField(auto_now=True)
@@ -103,3 +106,14 @@ class TimeEntry(models.Model):
  class Meta:
   ordering=["-occurred_at","employee__full_name"]
  def __str__(self): return f"{self.employee.full_name} - {self.get_event_type_display()} - {self.occurred_at}"
+
+
+class AttendanceClosure(models.Model):
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="attendance_closures")
+ attendance_date=models.DateField()
+ closed_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="attendance_closures")
+ closed_at=models.DateTimeField(auto_now_add=True)
+ notes=models.CharField(max_length=240,blank=True)
+ class Meta:
+  constraints=[models.UniqueConstraint(fields=["company","attendance_date"],name="uniq_attendance_closure_company_date")]
+  ordering=["-attendance_date"]
