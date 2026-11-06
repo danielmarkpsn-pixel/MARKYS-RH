@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer
 
 @api_view(["GET"])
@@ -618,3 +618,31 @@ def attendance_monthly_summary(request,company_id):
   adjustment=adjustment_totals.get(employee.id,0)
   rows.append({"employee":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"complete_days":complete_days,"incomplete_days":incomplete_days,"worked_minutes":actual,"expected_minutes":expected,"delay_minutes":delay_total,"overtime_minutes":overtime_total,"calculated_balance_minutes":actual-expected,"adjustment_minutes":adjustment,"bank_balance_minutes":actual-expected+adjustment})
  return Response({"month":month_start.strftime("%Y-%m"),"employees":rows,"calculation_note":"O saldo automático considera somente dias com marcações completas. Dias sem marcação não são presumidos como falta; ajustes manuais exigem justificativa."})
+
+
+@api_view(["GET","POST"])
+@permission_classes([IsAuthenticated])
+def employee_attendance_monthly_review(request,company_id,employee_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ employee=get_object_or_404(Employee,pk=employee_id,company=membership.company)
+ raw_month=request.query_params.get("month") or request.data.get("month")
+ try:
+  year,month_number=[int(part) for part in raw_month.split("-")]
+  if month_number<1 or month_number>12: raise ValueError()
+  month_start=date(year,month_number,1)
+ except (ValueError,AttributeError):
+  raise ValidationError({"month":"Informe a competência no formato AAAA-MM."})
+ review=AttendanceReview.objects.filter(company=membership.company,employee=employee,month=month_start).select_related("reviewed_by").first()
+ if request.method=="GET":
+  if not review:
+   return Response({"reviewed":False,"month":month_start.strftime("%Y-%m")})
+  return Response({"reviewed":True,"month":month_start.strftime("%Y-%m"),"reviewed_at":review.reviewed_at,"reviewed_by":review.reviewed_by.get_full_name() or review.reviewed_by.get_username(),"notes":review.notes})
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente o RH, administradores ou proprietários podem confirmar a conferência.")
+ with transaction.atomic():
+  review,created=AttendanceReview.objects.get_or_create(
+   company=membership.company,employee=employee,month=month_start,
+   defaults={"reviewed_by":request.user,"notes":str(request.data.get("notes",""))[:500]}
+  )
+  review=AttendanceReview.objects.select_related("reviewed_by").get(pk=review.pk)
+ return Response({"reviewed":True,"already_reviewed":not created,"month":month_start.strftime("%Y-%m"),"reviewed_at":review.reviewed_at,"reviewed_by":review.reviewed_by.get_full_name() or review.reviewed_by.get_username(),"notes":review.notes},status=200 if not created else 201)
