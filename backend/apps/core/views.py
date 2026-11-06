@@ -185,6 +185,31 @@ class VacationPeriodListCreateView(TenantListCreateView):
   serializer.save(company=membership.company)
 
 
+class VacationPeriodDetailView(generics.RetrieveUpdateAPIView):
+ serializer_class=VacationPeriodSerializer
+ permission_classes=[IsAuthenticated]
+ def get_queryset(self):
+  return VacationPeriod.objects.filter(
+   company_id=self.kwargs["company_id"],
+   company__memberships__user=self.request.user,
+   company__memberships__is_active=True,
+   company__status=Company.Status.ACTIVE
+  ).select_related("employee").prefetch_related("leave_records").distinct()
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+ def perform_update(self,serializer):
+  membership=get_object_or_404(
+   CompanyMembership.objects.select_related("company"),
+   company_id=self.kwargs["company_id"],user=self.request.user,
+   is_active=True,company__status=Company.Status.ACTIVE
+  )
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode alterar períodos aquisitivos.")
+  serializer.save()
+
+
 class TimeEntryListCreateView(TenantListCreateView):
  model=TimeEntry
  serializer_class=TimeEntrySerializer
