@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
 from .models import Company,CompanyMembership,CompanyUnit,Department,Employee
@@ -63,7 +64,10 @@ class CompanyRegistrationSerializer(serializers.Serializer):
  def validate(self,attrs):
   if attrs["password"]!=attrs["password_confirm"]:
    raise serializers.ValidationError({"password_confirm":"As senhas não conferem."})
-  validate_password(attrs["password"],user=User(username=attrs["email"],email=attrs["email"]))
+  try:
+   validate_password(attrs["password"],user=User(username=attrs["email"],email=attrs["email"]))
+  except DjangoValidationError as exc:
+   raise serializers.ValidationError({"password":list(exc.messages)})
   return attrs
  @transaction.atomic
  def create(self,validated_data):
