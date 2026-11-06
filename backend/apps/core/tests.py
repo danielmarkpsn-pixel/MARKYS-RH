@@ -2,7 +2,7 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent
 
 User=get_user_model()
 
@@ -514,3 +514,34 @@ class AttendanceReviewTests(TestCase):
   self.client.force_authenticate(manager)
   response=self.client.post(self.url,{"month":"2026-10"},format="json")
   self.assertEqual(response.status_code,403)
+
+
+class AuditEventTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Auditoria",document="66777888000199")
+  self.hr=User.objects.create_user(username="rh-auditoria",password="SenhaForte!2026",first_name="Ana RH")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  self.client=APIClient()
+  self.client.force_authenticate(self.hr)
+  self.url=f"/api/companies/{self.company.id}/audit/events/"
+ def test_employee_creation_is_recorded_and_visible_to_hr(self):
+  response=self.client.post(f"/api/companies/{self.company.id}/employees/",{"employee_number":"AUD-02","full_name":"Novo Colaborador","birth_date":"1990-01-01","hire_date":"2026-01-01","weekly_hours":"40.00"},format="json")
+  self.assertEqual(response.status_code,201)
+  event=AuditEvent.objects.get(action="employee.created")
+  self.assertEqual(event.actor,self.hr)
+  self.assertEqual(event.employee.full_name,"Novo Colaborador")
+  audit=self.client.get(self.url)
+  self.assertEqual(audit.status_code,200)
+  self.assertEqual(audit.data["count"],1)
+  self.assertEqual(audit.data["results"][0]["actor_name"],"Ana RH")
+ def test_audit_is_company_scoped(self):
+  other=Company.objects.create(name="Outra Empresa",document="77888999000155")
+  foreign_user=User.objects.create_user(username="rh-outra")
+  CompanyMembership.objects.create(company=other,user=foreign_user,role="hr")
+  AuditEvent.objects.create(company=other,actor=foreign_user,action="employee.created",entity_type="employee",description="Registro externo")
+  self.assertEqual(self.client.get(self.url).data["count"],0)
+ def test_manager_cannot_read_audit_events(self):
+  manager=User.objects.create_user(username="gestor-auditoria")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(self.url).status_code,403)
