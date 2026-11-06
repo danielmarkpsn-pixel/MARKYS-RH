@@ -69,6 +69,23 @@ class LeaveRecordTests(TestCase):
  def test_end_date_cannot_be_before_start_date(self):
   response=self.client.post(self.url,self.payload(end_date="2026-11-30"),format="json")
   self.assertEqual(response.status_code,400)
+ def test_overlapping_period_for_same_employee_is_rejected(self):
+  LeaveRecord.objects.create(company=self.company,employee=self.employee,kind="vacation",start_date="2026-12-01",end_date="2026-12-15",status="approved")
+  response=self.client.post(self.url,self.payload(start_date="2026-12-15",end_date="2026-12-20"),format="json")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("conflita",str(response.data["start_date"]))
+ def test_non_overlapping_period_for_same_employee_is_allowed(self):
+  LeaveRecord.objects.create(company=self.company,employee=self.employee,kind="vacation",start_date="2026-12-01",end_date="2026-12-15",status="approved")
+  response=self.client.post(self.url,self.payload(start_date="2026-12-16",end_date="2026-12-20"),format="json")
+  self.assertEqual(response.status_code,201)
+ def test_cancelled_record_does_not_block_period(self):
+  LeaveRecord.objects.create(company=self.company,employee=self.employee,kind="vacation",start_date="2026-12-01",end_date="2026-12-15",status="cancelled")
+  response=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(response.status_code,201)
+ def test_updating_record_does_not_conflict_with_itself(self):
+  record=LeaveRecord.objects.create(company=self.company,employee=self.employee,kind="vacation",start_date="2026-12-01",end_date="2026-12-15",status="requested")
+  response=self.client.patch(f"/api/companies/{self.company.id}/leaves/{record.id}/",{"end_date":"2026-12-18"},format="json")
+  self.assertEqual(response.status_code,200)
  def test_employee_from_another_company_is_rejected(self):
   other=Company.objects.create(name="Outra Empresa",document="11222333000182")
   foreign=Employee.objects.create(company=other,employee_number="X-001",full_name="Pessoa Externa")
