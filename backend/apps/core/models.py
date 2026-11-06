@@ -117,3 +117,16 @@ class AttendanceClosure(models.Model):
  class Meta:
   constraints=[models.UniqueConstraint(fields=["company","attendance_date"],name="uniq_attendance_closure_company_date")]
   ordering=["-attendance_date"]
+
+
+class TimeBankAdjustment(models.Model):
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="time_bank_adjustments")
+ employee=models.ForeignKey(Employee,on_delete=models.PROTECT,related_name="time_bank_adjustments")
+ adjustment_date=models.DateField()
+ minutes=models.IntegerField(help_text="Positivo credita horas; negativo debita horas.")
+ reason=models.CharField(max_length=240)
+ created_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="time_bank_adjustments")
+ created_at=models.DateTimeField(auto_now_add=True)
+ class Meta:
+  ordering=["-adjustment_date","employee__full_name"]
+ def __str__(self): return f"{self.employee.full_name} - {this.minutes} min - {this.adjustment_date}"
