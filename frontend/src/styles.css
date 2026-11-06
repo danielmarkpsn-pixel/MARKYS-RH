@@ -78,3 +78,5 @@
 .status-pill{padding:4px 8px;border-radius:20px;background:#edf2f6;color:#64778a;font-size:9px;font-weight:800;letter-spacing:.04em}
 .status-pill.pending{background:#fff1d9;color:#9a6414}
 @media(max-width:700px){.notification-card{align-items:flex-start;flex-wrap:wrap;padding:12px}.notification-symbol{width:34px;height:34px;flex-basis:34px}.notification-body{width:calc(100% - 48px);flex:1}.notification-card>button{margin-left:48px}.panel-actions{width:100%}.panel-actions button{flex:1}}
+
+.document-filter{display:flex;align-items:center;gap:10px;color:#63798b;font-size:11px;font-weight:700}.document-filter select{min-width:220px;height:38px;border:1px solid #dce5ed;border-radius:8px;padding:0 10px;background:#fff;color:#344c60}.document-upload{grid-column:1/-1}.document-upload input{height:auto;min-height:46px;padding:10px}.document-filter small,.table-wrap td small{display:block;color:#8a9aa8;font-size:10px;margin-top:4px}@media(max-width:700px){.document-filter{width:100%;align-items:stretch;flex-direction:column}.document-filter select{width:100%;min-width:0}.document-upload{grid-column:auto}}
