@@ -353,7 +353,7 @@ export default function App() {
       ["Colaborador","Matrícula","Departamento","Dias completos","Dias incompletos","Horas apuradas (min)","Jornada prevista (min)","Ajustes (min)","Saldo do banco (min)"],
       ...filteredMonthlyRows.map(row=>[row.employee_name,row.employee_number,employees.find(e=>e.id===row.employee)?.department_name || "",row.complete_days,row.incomplete_days,row.worked_minutes,row.expected_minutes,row.adjustment_minutes,row.bank_balance_minutes])
     ];
-    const csv="\\uFEFF"+rows.map(row=>row.map(quote).join(";")).join("\\r\\n");
+    const csv="\uFEFF"+rows.map(row=>row.map(quote).join(";")).join("\r\n");
     const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"}));
     const link=document.createElement("a");link.href=url;link.download="markys-rh-ponto-"+monthlyReport.month+".csv";link.click();URL.revokeObjectURL(url);
   }
