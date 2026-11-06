@@ -59,3 +59,30 @@ class Employee(models.Model):
   ordering=["full_name"]
   constraints=[models.UniqueConstraint(fields=["company","employee_number"],name="uniq_employee_number_per_company")]
  def __str__(self): return f"{self.employee_number} - {self.full_name}"
+
+
+class LeaveRecord(models.Model):
+ class Kind(models.TextChoices):
+  VACATION="vacation","Férias"
+  MEDICAL="medical_leave","Afastamento médico"
+  PERSONAL="personal_leave","Afastamento pessoal"
+  PARENTAL="parental_leave","Licença parental"
+  OTHER="other","Outro"
+ class Status(models.TextChoices):
+  REQUESTED="requested","Solicitado"
+  APPROVED="approved","Aprovado"
+  IN_PROGRESS="in_progress","Em andamento"
+  COMPLETED="completed","Concluído"
+  CANCELLED="cancelled","Cancelado"
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="leave_records")
+ employee=models.ForeignKey(Employee,on_delete=models.PROTECT,related_name="leave_records")
+ kind=models.CharField(max_length=24,choices=Kind.choices,default=Kind.VACATION)
+ start_date=models.DateField()
+ end_date=models.DateField()
+ status=models.CharField(max_length=20,choices=Status.choices,default=Status.REQUESTED)
+ notes=models.TextField(blank=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["-start_date","employee__full_name"]
+ def __str__(self): return f"{self.employee.full_name} - {self.get_kind_display()} ({self.start_date} a {self.end_date})"
