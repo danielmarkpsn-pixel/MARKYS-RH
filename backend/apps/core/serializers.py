@@ -31,7 +31,7 @@ class EmployeeSerializer(serializers.ModelSerializer):
  department_name=serializers.CharField(source="department.name",read_only=True)
  class Meta:
   model=Employee
-  fields=["id","company","unit","unit_name","department","department_name","employee_number","full_name","email","job_title","birth_date","hire_date","weekly_hours","is_active","created_at","updated_at"]
+  fields=["id","company","unit","unit_name","department","department_name","employee_number","full_name","email","job_title","birth_date","hire_date","weekly_hours","work_start_time","daily_work_minutes","tolerance_minutes","is_active","created_at","updated_at"]
   read_only_fields=["id","company","created_at","updated_at"]
  def validate(self,attrs):
   company_id=self.context.get("company_id")
