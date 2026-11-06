@@ -125,6 +125,20 @@ class TimeEntryTests(TestCase):
   self.assertEqual(row["worked_minutes"],540)
   self.assertEqual(row["delay_minutes"],10)
   self.assertEqual(row["overtime_minutes"],60)
+ def test_overnight_shift_uses_next_morning_clock_out(self):
+  from .models import TimeEntry,WorkSchedule
+  schedule=WorkSchedule.objects.create(company=self.company,name="Noturno",schedule_type="fixed",start_time="19:00",end_time="07:00",daily_work_minutes=720)
+  self.employee.work_schedule=schedule
+  self.employee.save(update_fields=["work_schedule"])
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type="clock_in",occurred_at="2026-11-06T19:00:00-04:00")
+  TimeEntry.objects.create(company=self.company,employee=self.employee,event_type="clock_out",occurred_at="2026-11-07T07:00:00-04:00")
+  response=self.client.get(f"/api/companies/{self.company.id}/attendance/daily-summary/?date=2026-11-06")
+  self.assertEqual(response.status_code,200)
+  row=response.data["employees"][0]
+  self.assertEqual(row["worked_minutes"],720)
+  self.assertEqual(row["expected_minutes"],720)
+  self.assertFalse(row["incomplete"])
+
  def test_daily_attendance_can_be_closed_once(self):
   url=f"/api/companies/{self.company.id}/attendance/daily-summary/"
   response=self.client.post(url,{"date":"2026-11-06","notes":"Conferido pelo RH"},format="json")
