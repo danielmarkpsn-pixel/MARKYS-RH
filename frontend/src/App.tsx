@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowRight, Bell, Building2, CalendarDays, CheckCircle2, Clock3, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, Plus, Search, Settings, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, AlertCircle, ArrowRight, Bell, Building2, CalendarDays, CheckCircle2, Clock3, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, Plus, Search, Settings, ShieldCheck, Users, X } from "lucide-react";
 
 const API = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 type Company = { id: number; company: number; company_name: string; role: string };
