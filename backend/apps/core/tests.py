@@ -149,6 +149,15 @@ class TimeEntryTests(TestCase):
   summary=self.client.get(url,{"date":"2026-11-06"})
   self.assertTrue(summary.data["closed"])
 
+ def test_closed_overnight_shift_rejects_next_morning_punch(self):
+  from .models import AttendanceClosure,TimeEntry,WorkSchedule
+  schedule=WorkSchedule.objects.create(company=self.company,name="Noturno fechado",start_time="19:00",end_time="07:00",daily_work_minutes=720)
+  self.employee.work_schedule=schedule
+  self.employee.save(update_fields=["work_schedule"])
+  AttendanceClosure.objects.create(company=self.company,attendance_date="2026-11-06",closed_by=self.user)
+  response=self.client.post(self.url,self.payload(event_type="clock_out",occurred_at="2026-11-07T07:00:00-04:00"),format="json")
+  self.assertEqual(response.status_code,400)
+
  def test_closed_day_rejects_new_time_entries(self):
   from .models import AttendanceClosure
   AttendanceClosure.objects.create(company=self.company,attendance_date="2026-11-06",closed_by=self.user)
