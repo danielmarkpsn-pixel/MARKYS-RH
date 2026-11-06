@@ -1,17 +1,77 @@
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.db import transaction
 from rest_framework import serializers
-from .models import CompanyMembership,CompanyUnit,Department
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee
+
+User=get_user_model()
+
 class MembershipSerializer(serializers.ModelSerializer):
  company_name=serializers.CharField(source="company.name",read_only=True)
  class Meta:
   model=CompanyMembership
   fields=["id","company","company_name","role","is_active"]
+
 class CompanyUnitSerializer(serializers.ModelSerializer):
  class Meta:
   model=CompanyUnit
   fields=["id","name","code","is_active"]
   read_only_fields=["id"]
+
 class DepartmentSerializer(serializers.ModelSerializer):
  class Meta:
   model=Department
   fields=["id","name","is_active"]
   read_only_fields=["id"]
+
+class EmployeeSerializer(serializers.ModelSerializer):
+ company=serializers.IntegerField(read_only=True)
+ unit_name=serializers.CharField(source="unit.name",read_only=True)
+ department_name=serializers.CharField(source="department.name",read_only=True)
+ class Meta:
+  model=Employee
+  fields=["id","company","unit","unit_name","department","department_name","employee_number","full_name","email","job_title","birth_date","hire_date","weekly_hours","is_active","created_at","updated_at"]
+  read_only_fields=["id","company","created_at","updated_at"]
+ def validate(self,attrs):
+  company_id=self.context.get("company_id")
+  unit=attrs.get("unit",getattr(self.instance,"unit",None))
+  department=attrs.get("department",getattr(self.instance,"department",None))
+  if unit and unit.company_id!=company_id:
+   raise serializers.ValidationError({"unit":"A unidade não pertence a esta empresa."})
+  if department and department.company_id!=company_id:
+   raise serializers.ValidationError({"department":"O departamento não pertence a esta empresa."})
+  return attrs
+
+class CompanyRegistrationSerializer(serializers.Serializer):
+ company_name=serializers.CharField(max_length=180)
+ document=serializers.CharField(max_length=18)
+ owner_name=serializers.CharField(max_length=180)
+ email=serializers.EmailField()
+ password=serializers.CharField(write_only=True,min_length=8,trim_whitespace=False)
+ password_confirm=serializers.CharField(write_only=True,trim_whitespace=False)
+ def validate_document(self,value):
+  normalized="".join(c for c in value if c.isdigit())
+  if len(normalized) not in (11,14):
+   raise serializers.ValidationError("Informe CPF ou CNPJ com 11 ou 14 dígitos.")
+  if Company.objects.filter(document=normalized).exists():
+   raise serializers.ValidationError("Já existe empresa com este documento.")
+  return normalized
+ def validate_email(self,value):
+  if User.objects.filter(email__iexact=value).exists():
+   raise serializers.ValidationError("Este e-mail já está em uso.")
+  return value.lower()
+ def validate(self,attrs):
+  if attrs["password"]!=attrs["password_confirm"]:
+   raise serializers.ValidationError({"password_confirm":"As senhas não conferem."})
+  validate_password(attrs["password"],user=User(username=attrs["email"],email=attrs["email"]))
+  return attrs
+ @transaction.atomic
+ def create(self,validated_data):
+  password=validated_data.pop("password")
+  validated_data.pop("password_confirm")
+  company=Company.objects.create(name=validated_data["company_name"],document=validated_data["document"],email=validated_data["email"],plan_code="starter",active_employee_limit=100)
+  user=User.objects.create_user(username=validated_data["email"],email=validated_data["email"],password=password,first_name=validated_data["owner_name"][:150])
+  CompanyMembership.objects.create(company=company,user=user,role=CompanyMembership.Role.OWNER)
+  return {"company":company,"user":user}
+ def to_representation(self,instance):
+  return {"company_id":instance["company"].id,"company_name":instance["company"].name,"plan":instance["company"].plan_code,"active_employee_limit":instance["company"].active_employee_limit,"owner_id":instance["user"].id,"email":instance["user"].email}
