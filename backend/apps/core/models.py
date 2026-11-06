@@ -86,3 +86,20 @@ class LeaveRecord(models.Model):
  class Meta:
   ordering=["-start_date","employee__full_name"]
  def __str__(self): return f"{self.employee.full_name} - {self.get_kind_display()} ({self.start_date} a {self.end_date})"
+
+
+class TimeEntry(models.Model):
+ class EventType(models.TextChoices):
+  CLOCK_IN="clock_in","Entrada"
+  BREAK_START="break_start","Início do intervalo"
+  BREAK_END="break_end","Fim do intervalo"
+  CLOCK_OUT="clock_out","Saída"
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="time_entries")
+ employee=models.ForeignKey(Employee,on_delete=models.PROTECT,related_name="time_entries")
+ event_type=models.CharField(max_length=20,choices=EventType.choices)
+ occurred_at=models.DateTimeField()
+ notes=models.CharField(max_length=240,blank=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ class Meta:
+  ordering=["-occurred_at","employee__full_name"]
+ def __str__(self): return f"{self.employee.full_name} - {self.get_event_type_display()} - {self.occurred_at}"
