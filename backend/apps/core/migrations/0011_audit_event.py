@@ -26,6 +26,4 @@ class Migration(migrations.Migration):
    ],
    options={"ordering":["-created_at","-id"]},
   ),
-  migrations.AddIndex(model_name="auditevent",index=models.Index(fields=["company","-created_at"],name="core_auditev_company_5f77d9_idx")),
-  migrations.AddIndex(model_name="auditevent",index=models.Index(fields=["company","action"],name="core_auditev_company_6c0f2b_idx")),
  ]
