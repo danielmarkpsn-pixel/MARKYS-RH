@@ -11,7 +11,8 @@ type TimeEntry = { id: number; employee: number; employee_name: string; employee
 type AttendanceRow = { employee: number; employee_name: string; employee_number: string; worked_minutes: number; expected_minutes: number; delay_minutes: number; overtime_minutes: number; incomplete: boolean; status: string; events: TimeEntry[] };
 type AttendanceSummary = { date: string; closed: boolean; closed_at: string | null; closed_by: string | null; employees: AttendanceRow[] };
 type TimeBankRow = { employee:number; employee_name:string; employee_number:string; complete_days:number; incomplete_days:number; worked_minutes:number; expected_minutes:number; calculated_balance_minutes:number; adjustment_minutes:number; bank_balance_minutes:number };
-type TimeBankReport = { month:string; employees:TimeBankRow[]; calculation_note:string };\ntype WorkSchedule = { id:number; name:string; schedule_type:"fixed"|"custom"|"12x36"; start_time:string; end_time:string; break_minutes:number; daily_work_minutes:number; tolerance_minutes:number; weekdays:number[]; cycle_work_days:number; cycle_rest_days:number; is_active:boolean };
+type TimeBankReport = { month:string; employees:TimeBankRow[]; calculation_note:string };
+type WorkSchedule = { id:number; name:string; schedule_type:"fixed"|"custom"|"12x36"; start_time:string; end_time:string; break_minutes:number; daily_work_minutes:number; tolerance_minutes:number; weekdays:number[]; cycle_work_days:number; cycle_rest_days:number; is_active:boolean };
 type UserSession = { access: string; refresh: string };
 const leaveKinds = [{value:"vacation",label:"Férias"},{value:"medical_leave",label:"Afastamento médico"},{value:"personal_leave",label:"Afastamento pessoal"},{value:"parental_leave",label:"Licença parental"},{value:"other",label:"Outro"}];
 const timeEventTypes = [{value:"clock_in",label:"Entrada"},{value:"break_start",label:"Início do intervalo"},{value:"break_end",label:"Fim do intervalo"},{value:"clock_out",label:"Saída"}];
@@ -43,7 +44,9 @@ export default function App() {
   const [companyId, setCompanyId] = useState<number | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [units, setUnits] = useState<Unit[]>([]);\n  const [workSchedules,setWorkSchedules] = useState<WorkSchedule[]>([]);\n  const [showScheduleForm,setShowScheduleForm] = useState(false);
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [workSchedules,setWorkSchedules] = useState<WorkSchedule[]>([]);
+  const [showScheduleForm,setShowScheduleForm] = useState(false);
   const [showDepartmentForm, setShowDepartmentForm] = useState(false);
   const [showUnitForm, setShowUnitForm] = useState(false);
   const [page, setPage] = useState("Início");
