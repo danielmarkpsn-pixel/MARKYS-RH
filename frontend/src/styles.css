@@ -27,3 +27,11 @@
 .legend-dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#3387c5}
 .legend-dot.pending{background:#e6a23c}
 @media(max-width:700px){.vacation-calendar-grid{gap:3px}.calendar-day{min-height:66px;padding:5px;border-radius:6px}.calendar-day.selected{padding:4px}.calendar-day-number{font-size:11px}.calendar-event-count{font-size:8px}.calendar-day-names small{font-size:8px;padding:1px 2px}.calendar-weekday{font-size:8px;padding:5px 0}.calendar-controls{width:100%;justify-content:space-between}.calendar-controls>strong{min-width:0;font-size:12px}}
+
+
+.report-filter-grid{display:grid;grid-template-columns:repeat(4,minmax(150px,1fr)) auto;gap:12px;align-items:end;padding:16px 0}
+.report-filter-grid label{display:flex;flex-direction:column;gap:6px;color:var(--muted,#667085);font-size:12px;font-weight:700}
+.report-filter-grid select,.report-filter-grid input{width:100%;min-width:0;min-height:42px;border:1px solid var(--border,#dce2ea);border-radius:9px;background:var(--surface,#fff);padding:9px 11px;color:var(--text,#1f2937);font:inherit}
+.report-filter-summary{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0 14px;color:var(--muted,#667085);font-size:12px;font-weight:600}
+@media(max-width:1000px){.report-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.report-filter-grid{grid-template-columns:1fr}.report-filter-grid button{width:100%}.report-filter-summary{flex-direction:column;gap:5px}}
