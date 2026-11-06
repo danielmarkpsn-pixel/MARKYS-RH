@@ -1,11 +1,13 @@
 from django.db import connection,transaction
 from django.shortcuts import get_object_or_404
+from datetime import date,datetime,timedelta
+from django.utils import timezone
 from rest_framework import generics
 from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer
 
 @api_view(["GET"])
@@ -180,3 +182,56 @@ class TimeEntryListCreateView(TenantListCreateView):
    raise PermissionDenied("Seu perfil não pode lançar registros de ponto.")
   company=Company.objects.select_for_update().get(pk=membership.company_id)
   serializer.save(company=company)
+
+
+@api_view(["GET","POST"])
+@permission_classes([IsAuthenticated])
+def attendance_daily_summary(request,company_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if request.method=="POST":
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode fechar a frequência.")
+  raw_date=request.data.get("date")
+  try: target_date=date.fromisoformat(raw_date) if raw_date else timezone.localdate()
+  except (TypeError,ValueError): raise ValidationError({"date":"Informe uma data válida no formato AAAA-MM-DD."})
+  closure,created=AttendanceClosure.objects.get_or_create(company=membership.company,attendance_date=target_date,defaults={"closed_by":request.user,"notes":request.data.get("notes","")})
+  return Response({"closed":True,"already_closed":not created,"date":target_date.isoformat(),"closed_at":closure.closed_at,"closed_by":closure.closed_by.get_full_name() or closure.closed_by.get_username()})
+ raw_date=request.query_params.get("date")
+ try: target_date=date.fromisoformat(raw_date) if raw_date else timezone.localdate()
+ except (TypeError,ValueError): raise ValidationError({"date":"Informe uma data válida no formato AAAA-MM-DD."})
+ closure=AttendanceClosure.objects.filter(company=membership.company,attendance_date=target_date).select_related("closed_by").first()
+ employees=Employee.objects.filter(company=membership.company,is_active=True).order_by("full_name")
+ all_entries=TimeEntry.objects.filter(company=membership.company,employee__is_active=True,occurred_at__date=target_date).select_related("employee").order_by("employee_id","occurred_at","id")
+ grouped={}
+ for entry in all_entries: grouped.setdefault(entry.employee_id,[]).append(entry)
+ rows=[]
+ for employee in employees:
+  entries=grouped.get(employee.id,[])
+  start=None
+  worked=0
+  first_in=None
+  incomplete=False
+  for entry in entries:
+   if entry.event_type=="clock_in":
+    if start is None: start=entry.occurred_at
+    if first_in is None: first_in=entry.occurred_at
+   elif entry.event_type=="break_start":
+    if start is not None:
+     worked+=max(0,int((entry.occurred_at-start).total_seconds()//60))
+     start=None
+   elif entry.event_type=="break_end":
+    if start is None: start=entry.occurred_at
+   elif entry.event_type=="clock_out":
+    if start is not None:
+     worked+=max(0,int((entry.occurred_at-start).total_seconds()//60))
+     start=None
+  incomplete=start is not None
+  delay=0
+  if first_in:
+   local_in=timezone.localtime(first_in) if timezone.is_aware(first_in) else first_in
+   expected=datetime.combine(target_date,employee.work_start_time)
+   actual=datetime.combine(target_date,local_in.time())
+   delay=max(0,int((actual-expected).total_seconds()//60)-employee.tolerance_minutes)
+  target=employee.daily_work_minutes
+  rows.append({"employee":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"events":[{"id":e.id,"event_type":e.event_type,"occurred_at":e.occurred_at,"notes":e.notes} for e in entries],"worked_minutes":worked,"expected_minutes":target,"delay_minutes":delay,"overtime_minutes":max(0,worked-target),"incomplete":incomplete,"status":"Incompleto" if incomplete else ("Sem marcações" if not entries else "Apurado")})
+ return Response({"date":target_date.isoformat(),"closed":bool(closure),"closed_at":closure.closed_at if closure else None,"closed_by":(closure.closed_by.get_full_name() or closure.closed_by.get_username()) if closure else None,"employees":rows})
