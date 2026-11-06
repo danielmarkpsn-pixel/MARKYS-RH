@@ -7,8 +7,8 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -70,7 +70,8 @@ class EmployeeListCreateView(TenantListCreateView):
   active_count=Employee.objects.filter(company=company,is_active=True).count()
   if active_count>=company.active_employee_limit:
    raise ValidationError({"limit":f"O plano {company.plan_code.upper()} permite até {company.active_employee_limit} colaboradores ativos. Inative um cadastro ou faça upgrade."})
-  serializer.save(company=company)
+  employee=serializer.save(company=company)
+  record_employee_schedule(employee,self.request.user)
  @transaction.atomic
  def perform_update(self,serializer):
   membership=self.get_membership()
@@ -81,7 +82,11 @@ class EmployeeListCreateView(TenantListCreateView):
   if not employee.is_active and serializer.validated_data.get("is_active",True):
    if Employee.objects.filter(company=company,is_active=True).count()>=company.active_employee_limit:
     raise ValidationError({"limit":f"O plano permite até {company.active_employee_limit} colaboradores ativos."})
-  serializer.save()
+  old_schedule=employee.work_schedule_id
+  old_anchor=employee.schedule_cycle_anchor
+  updated=serializer.save()
+  if updated.work_schedule_id!=old_schedule or updated.schedule_cycle_anchor!=old_anchor:
+   record_employee_schedule(updated,self.request.user)
 
 
 class EmployeeDetailView(generics.RetrieveUpdateAPIView):
@@ -114,7 +119,11 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
    if not employee.is_active and serializer.validated_data.get("is_active",True):
     if Employee.objects.filter(company=company,is_active=True).count()>=company.active_employee_limit:
      raise ValidationError({"limit":f"O plano {company.plan_code.upper()} permite até {company.active_employee_limit} colaboradores ativos."})
-   serializer.save()
+   old_schedule=employee.work_schedule_id
+   old_anchor=employee.schedule_cycle_anchor
+   updated=serializer.save()
+   if updated.work_schedule_id!=old_schedule or updated.schedule_cycle_anchor!=old_anchor:
+    record_employee_schedule(updated,self.request.user)
 
 
 class LeaveRecordListCreateView(TenantListCreateView):
@@ -249,6 +258,24 @@ def attendance_daily_summary(request,company_id):
  return Response({"date":target_date.isoformat(),"closed":bool(closure),"closed_at":closure.closed_at if closure else None,"closed_by":(closure.closed_by.get_full_name() or closure.closed_by.get_username()) if closure else None,"employees":rows})
 
 
+
+
+def record_employee_schedule(employee,user):
+ effective_from=timezone.localdate()
+ previous=EmployeeScheduleAssignment.objects.filter(employee=employee,effective_to__isnull=True).order_by("-effective_from").first()
+ if previous and previous.schedule_id==employee.work_schedule_id and previous.cycle_anchor==employee.schedule_cycle_anchor:
+  return previous
+ if previous:
+  previous.effective_to=effective_from-timedelta(days=1)
+  previous.save(update_fields=["effective_to"])
+ return EmployeeScheduleAssignment.objects.create(employee=employee,schedule=employee.work_schedule,effective_from=effective_from,cycle_anchor=employee.schedule_cycle_anchor,assigned_by=user)
+
+
+class EmployeeScheduleHistoryView(generics.ListAPIView):
+ serializer_class=EmployeeScheduleAssignmentSerializer
+ permission_classes=[IsAuthenticated]
+ def get_queryset(self):
+  return EmployeeScheduleAssignment.objects.filter(employee_id=self.kwargs["employee_id"],employee__company_id=self.kwargs["company_id"],employee__company__memberships__user=self.request.user,employee__company__memberships__is_active=True,employee__company__status=Company.Status.ACTIVE).select_related("schedule","assigned_by").distinct()
 
 
 class WorkScheduleListCreateView(TenantListCreateView):
