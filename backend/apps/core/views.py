@@ -7,8 +7,8 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -166,6 +166,23 @@ class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Seu perfil não pode alterar férias ou afastamentos.")
   serializer.save()
+
+
+
+class VacationPeriodListCreateView(TenantListCreateView):
+ model=VacationPeriod
+ serializer_class=VacationPeriodSerializer
+ def get_queryset(self):
+  return super().get_queryset().select_related("employee").prefetch_related("leave_records").order_by("-acquisition_start","employee__full_name")
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode cadastrar períodos aquisitivos.")
+  serializer.save(company=membership.company)
 
 
 class TimeEntryListCreateView(TenantListCreateView):
