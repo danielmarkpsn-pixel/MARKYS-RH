@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod
 
 User=get_user_model()
 
@@ -92,7 +92,7 @@ class LeaveRecordSerializer(serializers.ModelSerializer):
  duration_days=serializers.SerializerMethodField()
  class Meta:
   model=LeaveRecord
-  fields=["id","employee","employee_name","employee_number","kind","start_date","end_date","duration_days","status","notes","created_at","updated_at"]
+  fields=["id","employee","employee_name","employee_number","kind","start_date","end_date","duration_days","status","notes","vacation_period","created_at","updated_at"]
   read_only_fields=["id","created_at","updated_at"]
  def get_duration_days(self,obj):
   return (obj.end_date-obj.start_date).days+1
@@ -112,6 +112,44 @@ class LeaveRecordSerializer(serializers.ModelSerializer):
     conflicts=conflicts.exclude(pk=self.instance.pk)
    if conflicts.exists():
     raise serializers.ValidationError({"start_date":"Este período conflita com outro registro de férias ou afastamento do colaborador. Revise as datas existentes."})
+  return attrs
+
+
+
+class VacationPeriodSerializer(serializers.ModelSerializer):
+ employee_name=serializers.CharField(source="employee.full_name",read_only=True)
+ employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ days_used=serializers.SerializerMethodField()
+ days_reserved=serializers.SerializerMethodField()
+ days_available=serializers.SerializerMethodField()
+ class Meta:
+  model=VacationPeriod
+  fields=["id","employee","employee_name","employee_number","acquisition_start","acquisition_end","entitlement_days","days_used","days_reserved","days_available","notes","created_at","updated_at"]
+  read_only_fields=["id","days_used","days_reserved","days_available","created_at","updated_at"]
+ def _days_for_statuses(self,obj,statuses):
+  total=0
+  for leave in obj.leave_records.filter(kind=LeaveRecord.Kind.VACATION,status__in=statuses):
+   total+=(leave.end_date-leave.start_date).days+1
+  return total
+ def get_days_used(self,obj):
+  return self._days_for_statuses(obj,[LeaveRecord.Status.IN_PROGRESS,LeaveRecord.Status.COMPLETED])
+ def get_days_reserved(self,obj):
+  return self._days_for_statuses(obj,[LeaveRecord.Status.REQUESTED,LeaveRecord.Status.APPROVED])
+ def get_days_available(self,obj):
+  return obj.entitlement_days-self.get_days_used(obj)-self.get_days_reserved(obj)
+ def validate(self,attrs):
+  employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  start=attrs.get("acquisition_start",getattr(self.instance,"acquisition_start",None))
+  end=attrs.get("acquisition_end",getattr(self.instance,"acquisition_end",None))
+  if employee and employee.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
+  if start and end and end<start:
+   raise serializers.ValidationError({"acquisition_end":"O fim do período aquisitivo não pode ser anterior ao início."})
+  if employee and start:
+   conflicts=VacationPeriod.objects.filter(employee=employee,acquisition_start=start)
+   if self.instance: conflicts=conflicts.exclude(pk=self.instance.pk)
+   if conflicts.exists():
+    raise serializers.ValidationError({"acquisition_start":"Já existe um período aquisitivo iniciado nesta data para este colaborador."})
   return attrs
 
 
