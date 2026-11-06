@@ -58,3 +58,5 @@
 @media (max-width: 600px) {
   .attendance-report-filters, .attendance-report-totals { grid-template-columns: 1fr; }
 }
+
+.attendance-detail-modal{width:min(100%,1250px);max-height:92vh;overflow:auto}.attendance-detail-modal .detail-totals{margin:8px 0 18px}.attendance-detail-table{max-height:48vh;overflow:auto;border:1px solid #e8edf2;border-radius:8px}.attendance-detail-table th{position:sticky;top:0;z-index:1}.attendance-detail-table td{font-size:10px}@media(max-width:760px){.attendance-detail-modal{padding:16px}.attendance-detail-table{max-height:52vh}.attendance-detail-table table{min-width:1050px}}
