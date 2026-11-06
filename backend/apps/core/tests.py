@@ -144,6 +144,21 @@ class VacationPeriodTests(TestCase):
   other=Employee.objects.create(company=self.company,employee_number="V-002",full_name="Outro")
   response=self.client.post(self.leave_url,{"employee":other.id,"kind":"vacation","start_date":"2026-02-01","end_date":"2026-02-05","vacation_period":period["id"]},format="json")
   self.assertEqual(response.status_code,400)
+ def test_vacation_cannot_reserve_more_than_period_balance(self):
+  period=self.client.post(self.url,self.payload(entitlement_days=10),format="json").data
+  first=self.client.post(self.leave_url,{"employee":self.employee.id,"kind":"vacation","start_date":"2026-02-01","end_date":"2026-02-08","status":"approved","vacation_period":period["id"]},format="json")
+  self.assertEqual(first.status_code,201)
+  second=self.client.post(self.leave_url,{"employee":self.employee.id,"kind":"vacation","start_date":"2026-03-01","end_date":"2026-03-05","status":"requested","vacation_period":period["id"]},format="json")
+  self.assertEqual(second.status_code,400)
+  self.assertIn("saldo suficiente",str(second.data["vacation_period"]))
+ def test_cancelled_vacation_releases_reserved_days(self):
+  period=self.client.post(self.url,self.payload(entitlement_days=5),format="json").data
+  first=self.client.post(self.leave_url,{"employee":self.employee.id,"kind":"vacation","start_date":"2026-02-01","end_date":"2026-02-05","status":"approved","vacation_period":period["id"]},format="json")
+  self.assertEqual(first.status_code,201)
+  self.client.patch(f"{self.leave_url}{first.data['id']}/",{"status":"cancelled"},format="json")
+  second=self.client.post(self.leave_url,{"employee":self.employee.id,"kind":"vacation","start_date":"2026-03-01","end_date":"2026-03-05","status":"approved","vacation_period":period["id"]},format="json")
+  self.assertEqual(second.status_code,201)
+
  def test_periods_are_scoped_to_company(self):
   other=Company.objects.create(name="Outra Empresa",document="33444555000191")
   foreign=Employee.objects.create(company=other,employee_number="OUT-01",full_name="Pessoa Externa")
