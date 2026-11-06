@@ -127,6 +127,28 @@ class VacationPeriodTests(TestCase):
   self.client.post(self.url,self.payload(),format="json")
   response=self.client.post(self.url,self.payload(),format="json")
   self.assertEqual(response.status_code,400)
+ def test_overlapping_acquisition_range_is_rejected(self):
+  self.client.post(self.url,self.payload(),format="json")
+  response=self.client.post(self.url,self.payload(acquisition_start="2025-06-01",acquisition_end="2026-05-31"),format="json")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("sobrepõe",str(response.data["acquisition_start"]))
+
+ def test_adjacent_acquisition_ranges_are_allowed(self):
+  self.client.post(self.url,self.payload(),format="json")
+  response=self.client.post(self.url,self.payload(acquisition_start="2026-01-01",acquisition_end="2026-12-31"),format="json")
+  self.assertEqual(response.status_code,201)
+
+ def test_updating_period_does_not_conflict_with_itself(self):
+  period=self.client.post(self.url,self.payload(),format="json").data
+  response=self.client.patch(f"{self.url}{period['id']}/",{"notes":"Atualização administrativa"},format="json")
+  self.assertEqual(response.status_code,200)
+
+ def test_entitlement_cannot_be_reduced_below_allocated_days(self):
+  period=self.client.post(self.url,self.payload(entitlement_days=10),format="json").data
+  self.client.post(self.leave_url,{"employee":self.employee.id,"kind":"vacation","start_date":"2026-02-01","end_date":"2026-02-08","status":"approved","vacation_period":period["id"]},format="json")
+  response=self.client.patch(f"{self.url}{period['id']}/",{"entitlement_days":5},format="json")
+  self.assertEqual(response.status_code,400)
+
  def test_vacation_requests_reserve_days_and_completed_leave_consumes_them(self):
   period=self.client.post(self.url,self.payload(),format="json").data
   response=self.client.post(self.leave_url,{"employee":self.employee.id,"kind":"vacation","start_date":"2026-02-01","end_date":"2026-02-05","status":"approved","vacation_period":period["id"]},format="json")
