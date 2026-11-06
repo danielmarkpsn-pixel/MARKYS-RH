@@ -427,9 +427,6 @@ class TimeBankAdjustmentListCreateView(TenantListCreateView):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
 def employee_attendance_monthly_detail(request,company_id,employee_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  employee=get_object_or_404(Employee.objects.filter(company=membership.company).select_related("work_schedule"),pk=employee_id)
