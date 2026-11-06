@@ -26,7 +26,7 @@ class DepartmentSerializer(serializers.ModelSerializer):
   read_only_fields=["id"]
 
 class EmployeeSerializer(serializers.ModelSerializer):
- company=serializers.IntegerField(read_only=True)
+ company=serializers.IntegerField(source="company_id",read_only=True)
  unit_name=serializers.CharField(source="unit.name",read_only=True)
  department_name=serializers.CharField(source="department.name",read_only=True)
  class Meta:
