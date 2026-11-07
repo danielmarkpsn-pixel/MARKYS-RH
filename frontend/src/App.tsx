@@ -346,14 +346,14 @@ export default function App() {
   }
   async function uploadSeparationDocument(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();if(!token || !companyId || !activeSeparation) return;
-    const form=new FormData(event.currentTarget);setLoading(true);setError("");
+    const formElement=event.currentTarget;const form=new FormData(formElement);setLoading(true);setError("");
     try {
       const response=await fetch(API+'/api/companies/'+companyId+'/separations/'+activeSeparation.id+'/documents/',{method:"POST",headers:{Authorization:'Bearer '+token.access},body:form});
       const data=await response.json().catch(()=>({}));
       if(!response.ok) throw new Error(JSON.stringify(data));
       setSeparationDocuments(await request<EmployeeDocument[]>('companies/'+companyId+'/separations/'+activeSeparation.id+'/documents/',token.access));
       setSeparationHistory(await request<SeparationHistory[]>('companies/'+companyId+'/separations/'+activeSeparation.id+'/history/',token.access));
-      event.currentTarget.reset();setNotice("Documento rescisório anexado ao processo.");
+      formElement.reset();setNotice("Documento rescisório anexado ao processo.");
     } catch(err) { setError(err instanceof Error?err.message:"Não foi possível anexar o documento."); }
     finally { setLoading(false); }
   }
