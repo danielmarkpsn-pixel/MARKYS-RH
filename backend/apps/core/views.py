@@ -1135,7 +1135,7 @@ class EmployeeTrainingListCreateView(generics.ListCreateAPIView):
   membership=self.get_membership()
   if membership.role not in ["owner","admin","hr"]:
    raise PermissionDenied("Somente RH, administradores e proprietários podem acessar treinamentos.")
-  queryset=EmployeeTraining.objects.filter(company=membership.company).select_related("employee","created_by")
+  queryset=EmployeeTraining.objects.filter(company=membership.company).select_related("employee","created_by").prefetch_related("certificate_documents")
   employee_id=self.request.query_params.get("employee")
   status=self.request.query_params.get("status")
   if employee_id: queryset=queryset.filter(employee_id=employee_id)
