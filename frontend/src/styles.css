@@ -86,3 +86,6 @@
 
 
 .admission-upload-form{padding:14px 0 18px;border-bottom:1px solid #e5edf3}.admission-documents-list{padding:16px 0}.admission-documents-list h3{margin:0 0 12px;font-size:14px;color:#29445b}.admission-documents-list>p{font-size:12px;color:#788b9b}.admission-checklist label input[type=checkbox]{flex:0 0 auto}.admission-upload-form .full-width{grid-column:1/-1}.admission-upload-form input[type=file]{padding:10px;background:#f8fbfd;border:1px dashed #b7c9d8;border-radius:8px}
+
+
+.admission-history{padding:16px 0 4px;border-top:1px solid #e5edf3}.admission-history h3{margin:0 0 12px;font-size:14px;color:#29445b}.admission-history>p{font-size:12px;color:#788b9b}.admission-history ol{list-style:none;margin:0;padding:0 0 0 7px;display:grid;gap:13px}.admission-history li{display:flex;gap:11px;align-items:flex-start;position:relative}.admission-history-dot{width:9px;height:9px;border-radius:50%;background:#2e8b74;margin-top:5px;flex:0 0 auto;box-shadow:0 0 0 4px #e8f5f1}.admission-history li div{display:grid;gap:3px}.admission-history li strong{font-size:12px;color:#3c5368;font-weight:600}.admission-history li small{font-size:11px;color:#8495a4}
