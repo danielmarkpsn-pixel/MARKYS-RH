@@ -766,6 +766,33 @@ def company_hr_notifications(request,company_id):
  reviewed_ids=set(AttendanceReview.objects.filter(company=company,month=previous_month_start,employee_id__in=employees_with_entries).values_list("employee_id",flat=True))
  for employee in Employee.objects.filter(company=company,is_active=True,id__in=employees_with_entries).exclude(id__in=reviewed_ids):
   sync_hr_notification(company,"pending_review",f"pending-review:{employee.id}:{previous_month_start:%Y-%m}","Espelho mensal aguardando conferência",f"{employee.full_name}: o espelho de {previous_month_start:%m/%Y} ainda não foi conferido pelo RH.",previous_month_end,employee)
+ # Alertas da matriz de treinamentos: pendências, vencimentos próximos e vencidos.
+ training_employees=list(Employee.objects.filter(company=company,is_active=True).select_related("department"))
+ training_requirements=list(EmployeeTrainingRequirement.objects.filter(company=company,is_active=True).select_related("department"))
+ completed_trainings=list(EmployeeTraining.objects.filter(company=company,status=EmployeeTraining.Status.COMPLETED,employee__company=company).select_related("employee").order_by("-end_date","-start_date"))
+ for employee in training_employees:
+  for requirement in training_requirements:
+   if requirement.department_id and requirement.department_id!=employee.department_id: continue
+   if requirement.job_title and requirement.job_title.strip().casefold()!=employee.job_title.strip().casefold(): continue
+   matches=[item for item in completed_trainings if item.employee_id==employee.id and item.course_name.strip().casefold()==requirement.course_name.strip().casefold()]
+   latest=matches[0] if matches else None
+   completed_on=(latest.end_date or latest.start_date) if latest else None
+   due_date=add_months_to_date(completed_on,requirement.validity_months) if completed_on and requirement.validity_months else None
+   if not latest:
+    status="pending"
+    title="Treinamento obrigatório pendente"
+    message=f"{employee.full_name}: o treinamento {requirement.course_name} ainda não possui conclusão registrada."
+   elif due_date and due_date<today:
+    status="expired"
+    title="Treinamento obrigatório vencido"
+    message=f"{employee.full_name}: o treinamento {requirement.course_name} venceu em {due_date:%d/%m/%Y}."
+   elif due_date and (due_date-today).days<=requirement.due_soon_days:
+    status="expiring"
+    title="Treinamento próximo do vencimento"
+    message=f"{employee.full_name}: o treinamento {requirement.course_name} vence em {due_date:%d/%m/%Y}."
+   else:
+    continue
+   sync_hr_notification(company,"training_compliance",f"training-requirement:{requirement.id}:employee:{employee.id}",title,message,due_date,employee)
  active=HRNotification.objects.filter(company=company,is_active=True).select_related("employee").order_by("is_read","target_date","-created_at")
  total_unread=active.filter(is_read=False).count()
  results=[{"id":item.id,"category":item.category,"title":item.title,"message":item.message,"employee_name":item.employee.full_name if item.employee else None,"target_date":item.target_date,"is_read":item.is_read,"created_at":item.created_at} for item in active[:100]]
