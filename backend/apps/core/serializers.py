@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeTraining
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeTraining,EmployeeTrainingRequirement
 
 User=get_user_model()
 
@@ -400,4 +400,26 @@ class EmployeeTrainingSerializer(serializers.ModelSerializer):
   hours=attrs.get("workload_hours",getattr(self.instance,"workload_hours",0))
   if hours is not None and hours<0:
    raise serializers.ValidationError({"workload_hours":"A carga horária não pode ser negativa."})
+  return attrs
+
+
+class EmployeeTrainingRequirementSerializer(serializers.ModelSerializer):
+ department_name=serializers.CharField(source="department.name",read_only=True)
+ class Meta:
+  model=EmployeeTrainingRequirement
+  fields=["id","course_name","department","department_name","job_title","workload_hours","validity_months","due_soon_days","is_active","notes","created_at","updated_at"]
+  read_only_fields=["id","department_name","created_at","updated_at"]
+ def validate(self,attrs):
+  department=attrs.get("department",getattr(self.instance,"department",None))
+  if department and department.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"department":"O departamento não pertence a esta empresa."})
+  hours=attrs.get("workload_hours",getattr(self.instance,"workload_hours",0))
+  if hours is not None and hours<0:
+   raise serializers.ValidationError({"workload_hours":"A carga horária não pode ser negativa."})
+  validity=attrs.get("validity_months",getattr(self.instance,"validity_months",None))
+  if validity is not None and validity<1:
+   raise serializers.ValidationError({"validity_months":"Informe pelo menos 1 mês ou deixe vazio para validade sem prazo."})
+  due=attrs.get("due_soon_days",getattr(self.instance,"due_soon_days",30))
+  if due<1 or due>365:
+   raise serializers.ValidationError({"due_soon_days":"O aviso deve ficar entre 1 e 365 dias."})
   return attrs
