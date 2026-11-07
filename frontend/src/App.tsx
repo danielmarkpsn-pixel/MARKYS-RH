@@ -334,7 +334,7 @@ export default function App() {
   async function completeSeparation(item:EmployeeSeparation) {
     if(!token || !companyId || !window.confirm(`Concluir o desligamento de ${item.employee_name}? O cadastro será inativado, sem apagar o histórico.`)) return;
     setLoading(true);setError("");
-    try { await request(`companies/${companyId}/separations/${item.id}/complete/`,token.access,{method:"POST",body:JSON.stringify({})});setActiveSeparation(null);setNotice("Desligamento concluído. Histórico preservado.");await Promise.all([loadSeparations(),loadEmployees()]); }
+    try { await request(`companies/${companyId}/separations/${item.id}/complete/`,token.access,{method:"POST",body:JSON.stringify({})});setActiveSeparation(null);setNotice("Desligamento concluído. Histórico preservado.");await loadSeparations();const rows=await request<Employee[]>(`companies/${companyId}/employees/`,token.access);setEmployees(rows); }
     catch(err) { setError(err instanceof Error?err.message:"Não foi possível concluir o desligamento."); }
     finally { setLoading(false); }
   }
