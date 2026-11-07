@@ -276,7 +276,9 @@ class EmployeeDocument(models.Model):
  class Meta:
   ordering=["employee__full_name","category","title"]
   indexes=[models.Index(fields=["company","employee","expires_at"],name="core_empdoc_company_exp_idx")]
- def __str__(self): return f"{self.employee.full_name} - {self.title}"
+ def __str__(self):
+  owner=self.employee.full_name if self.employee_id else self.admission.full_name if self.admission_id else "Documento sem vínculo"
+  return f"{owner} - {self.title}"
 
 
 class EmployeeAdmission(models.Model):
