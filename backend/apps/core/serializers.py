@@ -253,7 +253,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
   return request.build_absolute_uri(path) if request else path
  def validate(self,attrs):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
-  admission=attrs.get("admission",getattr(self.instance,"admission",None))
+  admission=attrs.get("admission",getattr(self.instance,"admission",self.context.get("admission")))
   if employee and employee.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if admission and admission.company_id!=self.context.get("company_id"):
