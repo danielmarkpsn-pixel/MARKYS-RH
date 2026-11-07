@@ -23,7 +23,7 @@ Python Workers executa Python via Pyodide/WebAssembly. A Cloudflare suporta Djan
 
 1. Criar um PostgreSQL de TESTE separado do banco de produção.
 2. Criar um Hyperdrive apontando para esse banco de teste.
-3. Substituir o ID de exemplo em backend/wrangler.toml.
+3. Substituir o ID de exemplo em wrangler.toml.
 4. Configurar DJANGO_SECRET_KEY como Worker Secret.
 5. Configurar DJANGO_ALLOWED_HOSTS como variável com o hostname exato do Worker de teste.
 6. Não cadastrar dados reais de funcionários nesta etapa.
@@ -37,7 +37,6 @@ npx wrangler hyperdrive create markys-rh-test --connection-string="postgres://US
 Configurar o segredo:
 
 ~~~bash
-cd backend
 uv run pywrangler secret put DJANGO_SECRET_KEY
 ~~~
 
@@ -56,11 +55,10 @@ npm run build
 ~~~
 
 2. Na configuração local do Hyperdrive, adicionar localConnectionString apontando para o PostgreSQL local de teste. Não usar credenciais de produção.
-3. Em backend/.dev.vars, definir DJANGO_SECRET_KEY e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1. Esse arquivo é local e não deve ser versionado.
+3. Em .dev.vars, definir DJANGO_SECRET_KEY e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1. Esse arquivo é local e não deve ser versionado.
 4. Instalar e iniciar o Worker:
 
 ~~~bash
-cd backend
 uv sync --all-groups
 uv run pywrangler dev
 ~~~
