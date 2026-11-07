@@ -782,3 +782,33 @@ class EmployeeSeparationTests(TestCase):
   CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
   self.client.force_authenticate(manager)
   self.assertEqual(self.client.get(self.url).status_code,403)
+
+
+class EmployeeSeparationDocumentTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Arquivos Rescisórios",document="99887766000190")
+  self.user=User.objects.create_user(username="rh-arquivos-rescisorios")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="RES-001",full_name="Pessoa Rescisão")
+  self.separation=EmployeeSeparation.objects.create(company=self.company,employee=self.employee,responsible=self.user,request_date=date(2026,11,1),checklist=[])
+  self.client=APIClient();self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/separations/{self.separation.id}/documents/"
+ def file(self): return SimpleUploadedFile("termo.pdf",b"%PDF-1.4 termo de rescisao",content_type="application/pdf")
+ def test_upload_and_list_separation_document(self):
+  response=self.client.post(self.url,{"title":"Termo de rescisão","file":self.file()},format="multipart")
+  self.assertEqual(response.status_code,201,response.data)
+  document=EmployeeDocument.objects.get(pk=response.data["id"])
+  self.assertEqual(document.employee,self.employee)
+  self.assertEqual(document.separation,self.separation)
+  self.assertEqual(document.category,EmployeeDocument.Category.TERMINATION)
+  self.assertEqual(self.client.get(self.url).data[0]["id"],document.id)
+ def test_cannot_upload_to_closed_separation(self):
+  self.separation.status=EmployeeSeparation.Status.COMPLETED;self.separation.save()
+  response=self.client.post(self.url,{"title":"Termo","file":self.file()},format="multipart")
+  self.assertEqual(response.status_code,400)
+ def test_separation_document_endpoint_is_tenant_scoped(self):
+  other=Company.objects.create(name="Empresa Isolada Rescisão",document="99887766000191")
+  outsider=User.objects.create_user(username="rh-isolado-rescisao")
+  CompanyMembership.objects.create(company=other,user=outsider,role="hr")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.get(self.url).status_code,404)
