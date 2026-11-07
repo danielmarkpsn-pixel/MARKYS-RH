@@ -28,6 +28,6 @@ class Migration(migrations.Migration):
                 ("created_by", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="employee_trainings_created", to=settings.AUTH_USER_MODEL)),
                 ("employee", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="trainings", to="core.employee")),
             ],
-            options={"ordering": ["-start_date", "employee__full_name"], "indexes": [models.Index(fields=["company", "status", "start_date"], name="core_training_company_status_idx")]},
+            options={"ordering": ["-start_date", "employee__full_name"], "indexes": [models.Index(fields=["company", "status", "start_date"], name="core_trn_co_st_idx")]},
         ),
     ]
