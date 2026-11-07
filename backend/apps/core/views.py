@@ -938,3 +938,71 @@ def employee_admission_history(request,company_id,admission_id):
  admission=get_object_or_404(EmployeeAdmission,company=membership.company,pk=admission_id)
  events=AuditEvent.objects.filter(company=membership.company,entity_type="employee_admission",entity_id=str(admission.id)).select_related("actor").order_by("-created_at","-id")
  return Response([{"id":event.id,"action":event.action,"description":event.description,"actor_name":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at,"metadata":event.metadata} for event in events[:100]])
+
+
+class EmployeeSeparationListCreateView(generics.ListCreateAPIView):
+ serializer_class=EmployeeSeparationSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar desligamentos.")
+  return EmployeeSeparation.objects.filter(company=membership.company).select_related("employee","responsible")
+ def get_serializer_context(self):
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Seu perfil não pode abrir desligamentos.")
+  employee=serializer.validated_data["employee"]
+  if EmployeeSeparation.objects.filter(company=membership.company,employee=employee,status__in=["draft","pending","in_review"]).exists():
+   raise ValidationError({"employee":"Já existe um processo de desligamento em aberto para este colaborador."})
+  item=serializer.save(company=membership.company,responsible=self.request.user)
+  write_audit_event(self.request,membership.company,"separation.created","employee_separation",f"Desligamento iniciado para {employee.full_name}.",employee,{"reason":item.reason},item.id)
+
+class EmployeeSeparationDetailView(generics.RetrieveUpdateAPIView):
+ serializer_class=EmployeeSeparationSerializer
+ permission_classes=[IsAuthenticated]
+ http_method_names=["get","patch","head","options"]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar desligamentos.")
+  return EmployeeSeparation.objects.filter(company=membership.company).select_related("employee","responsible")
+ def get_serializer_context(self):
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
+ def perform_update(self,serializer):
+  item=self.get_object()
+  if item.status in ["completed","cancelled"]: raise ValidationError({"status":"O processo encerrado não pode ser editado."})
+  before=item.checklist
+  item=serializer.save()
+  if before!=item.checklist:
+   write_audit_event(self.request,item.company,"separation.checklist_updated","employee_separation","Lista de conferência atualizada.",item.employee,{"checklist":item.checklist},item.id)
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def complete_employee_separation(request,company_id,separation_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem concluir desligamentos.")
+ with transaction.atomic():
+  item=get_object_or_404(EmployeeSeparation.objects.select_for_update().select_related("employee"),company=membership.company,pk=separation_id)
+  if item.status=="completed": return Response({"completed":True,"message":"Este desligamento já foi concluído."})
+  if item.status=="cancelled": raise ValidationError({"status":"Não é possível concluir um processo cancelado."})
+  if not item.termination_date: raise ValidationError({"termination_date":"Informe a data efetiva do desligamento antes de concluir."})
+  pending=[entry.get("label","Item") for entry in item.checklist if not entry.get("done")]
+  if pending: raise ValidationError({"checklist":"Conclua os itens pendentes: "+", ".join(pending)})
+  employee=Employee.objects.select_for_update().get(pk=item.employee_id,company=membership.company)
+  employee.is_active=False; employee.save(update_fields=["is_active","updated_at"])
+  item.status="completed"; item.completed_at=timezone.now(); item.save(update_fields=["status","completed_at","updated_at"])
+  write_audit_event(request,membership.company,"separation.completed","employee_separation",f"Desligamento concluído para {employee.full_name}. Cadastro e histórico preservados.",employee,{"termination_date":str(item.termination_date),"reason":item.reason},item.id)
+ return Response({"completed":True,"employee_id":employee.id,"message":"Desligamento concluído. O colaborador foi inativado e seu histórico foi preservado."})
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def employee_separation_history(request,company_id,separation_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem consultar o histórico.")
+ item=get_object_or_404(EmployeeSeparation,company=membership.company,pk=separation_id)
+ events=AuditEvent.objects.filter(company=membership.company,entity_type="employee_separation",entity_id=str(item.id)).select_related("actor").order_by("-created_at","-id")
+ return Response([{"id":event.id,"action":event.action,"description":event.description,"actor_name":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at,"metadata":event.metadata} for event in events[:100]])
