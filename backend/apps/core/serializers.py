@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,EmployeeDocument,EmployeeAdmission,EmployeeSeparation
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeTraining
 
 User=get_user_model()
 
@@ -365,4 +365,27 @@ class EmployeeSeparationSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"checklist":"A lista de conferência contém itens inválidos."})
   if len({item["key"] for item in checklist})!=len(checklist):
    raise serializers.ValidationError({"checklist":"Não repita itens na lista de conferência."})
+  return attrs
+
+
+class EmployeeTrainingSerializer(serializers.ModelSerializer):
+ employee_name=serializers.CharField(source="employee.full_name",read_only=True)
+ employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ created_by_name=serializers.SerializerMethodField()
+ class Meta:
+  model=EmployeeTraining
+  fields=["id","employee","employee_name","employee_number","course_name","provider","training_type","start_date","end_date","workload_hours","status","notes","created_by_name","created_at","updated_at"]
+  read_only_fields=["id","employee_name","employee_number","status","created_by_name","created_at","updated_at"]
+ def get_created_by_name(self,obj): return obj.created_by.get_full_name() or obj.created_by.get_username()
+ def validate(self,attrs):
+  employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  if employee and employee.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
+  start=attrs.get("start_date",getattr(self.instance,"start_date",None))
+  end=attrs.get("end_date",getattr(self.instance,"end_date",None))
+  if start and end and end<start:
+   raise serializers.ValidationError({"end_date":"A data final não pode ser anterior à data inicial."})
+  hours=attrs.get("workload_hours",getattr(self.instance,"workload_hours",0))
+  if hours is not None and hours<0:
+   raise serializers.ValidationError({"workload_hours":"A carga horária não pode ser negativa."})
   return attrs
