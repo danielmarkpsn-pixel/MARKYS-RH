@@ -267,7 +267,13 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"admission":"A admissão não pertence a esta empresa."})
   if separation and separation.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"separation":"O desligamento não pertence a esta empresa."})
-  if sum(bool(value) for value in [employee,admission,separation])!=1:
+  if admission and separation:
+   raise serializers.ValidationError({"employee":"O documento não pode pertencer simultaneamente a uma admissão e a um desligamento."})
+  if admission and employee and admission.employee_id!=employee.id:
+   raise serializers.ValidationError({"employee":"O colaborador não corresponde à admissão informada."})
+  if separation and employee and separation.employee_id!=employee.id:
+   raise serializers.ValidationError({"employee":"O colaborador não corresponde ao desligamento informado."})
+  if not employee and not admission and not separation:
    raise serializers.ValidationError({"employee":"Vincule o documento a um colaborador, admissão ou desligamento."})
   issued=attrs.get("issued_at",getattr(self.instance,"issued_at",None))
   expires=attrs.get("expires_at",getattr(self.instance,"expires_at",None))
