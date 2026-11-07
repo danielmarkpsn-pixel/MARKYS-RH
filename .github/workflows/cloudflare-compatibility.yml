@@ -29,13 +29,12 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          cache-dependency-glob: backend/pyproject.toml
+          cache-dependency-glob: pyproject.toml
 
       - name: Install Cloudflare Python Worker dependencies
-        run: uv sync --project backend --all-groups
+        run: uv sync --all-groups
 
       - name: Validate Wrangler package build (dry run)
-        working-directory: backend
         env:
           DJANGO_SECRET_KEY: ci-only-not-for-production
           DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
