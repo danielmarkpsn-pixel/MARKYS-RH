@@ -330,13 +330,17 @@ class EmployeeSeparationSerializer(serializers.ModelSerializer):
  employee_name=serializers.CharField(source="employee.full_name",read_only=True)
  employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
  responsible_name=serializers.SerializerMethodField()
+ approved_by_name=serializers.SerializerMethodField()
  class Meta:
   model=EmployeeSeparation
-  fields=["id","employee","employee_name","employee_number","reason","request_date","planned_last_working_day","termination_date","status","notes","checklist","responsible","responsible_name","completed_at","created_at","updated_at"]
-  read_only_fields=["id","responsible","responsible_name","completed_at","created_at","updated_at"]
+  fields=["id","employee","employee_name","employee_number","reason","request_date","planned_last_working_day","termination_date","status","notes","checklist","homologation_checklist","approved_by","approved_by_name","approved_at","approval_notes","responsible","responsible_name","completed_at","created_at","updated_at"]
+  read_only_fields=["id","responsible","responsible_name","approved_by","approved_by_name","approved_at","completed_at","created_at","updated_at"]
  def get_responsible_name(self,obj): return obj.responsible.get_full_name() or obj.responsible.get_username()
+ def get_approved_by_name(self,obj): return (obj.approved_by.get_full_name() or obj.approved_by.get_username()) if obj.approved_by_id else ""
  def validate(self,attrs):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  if self.instance and self.instance.approved_at and any(key in attrs for key in ["checklist","homologation_checklist","termination_date","reason","request_date","planned_last_working_day"]):
+   raise serializers.ValidationError({"approval":"O processo homologado não pode ser alterado."})
   status=attrs.get("status")
   if status in [EmployeeSeparation.Status.COMPLETED,EmployeeSeparation.Status.CANCELLED]:
    raise serializers.ValidationError({"status":"Use a ação específica para encerrar o processo."})
