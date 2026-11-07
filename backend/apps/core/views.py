@@ -844,6 +844,8 @@ class EmployeeAdmissionListCreateView(generics.ListCreateAPIView):
   membership=self.get_membership()
   if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Seu perfil não pode abrir admissões.")
   admission=serializer.save(company=membership.company,created_by=self.request.user)
+  admission.status=EmployeeAdmission.Status.PENDING if admission.required_documents else EmployeeAdmission.Status.READY
+  admission.save(update_fields=["status","updated_at"])
   write_audit_event(self.request,membership.company,"admission.created","employee_admission",f"Admissão iniciada para {admission.full_name}.",entity_id=admission.id)
 
 class EmployeeAdmissionDetailView(generics.RetrieveUpdateAPIView):
@@ -862,7 +864,9 @@ class EmployeeAdmissionDetailView(generics.RetrieveUpdateAPIView):
   admission=self.get_object()
   if admission.status in [EmployeeAdmission.Status.COMPLETED,EmployeeAdmission.Status.CANCELLED]:
    raise ValidationError({"status":"Esta admissão já foi encerrada e não pode ser editada."})
-  serializer.save()
+  admission=serializer.save()
+  admission.status=EmployeeAdmission.Status.PENDING if admission.required_documents else EmployeeAdmission.Status.READY
+  admission.save(update_fields=["status","updated_at"])
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
