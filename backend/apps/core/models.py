@@ -394,3 +394,22 @@ class EmployeeTraining(models.Model):
   ordering=["-start_date","employee__full_name"]
   indexes=[models.Index(fields=["company","status","start_date"],name="core_trn_co_st_idx")]
  def __str__(self): return f"{self.course_name} - {self.employee.full_name}"
+
+
+class EmployeeTrainingRequirement(models.Model):
+ company=models.ForeignKey(Company,on_delete=models.CASCADE,related_name="training_requirements")
+ course_name=models.CharField(max_length=180)
+ department=models.ForeignKey(Department,on_delete=models.CASCADE,null=True,blank=True,related_name="training_requirements")
+ job_title=models.CharField(max_length=120,blank=True,help_text="Vazio aplica a todos os cargos do escopo.")
+ workload_hours=models.DecimalField(max_digits=7,decimal_places=2,default=0)
+ validity_months=models.PositiveSmallIntegerField(null=True,blank=True,help_text="Vazio significa validade sem prazo.")
+ due_soon_days=models.PositiveSmallIntegerField(default=30)
+ is_active=models.BooleanField(default=True)
+ notes=models.CharField(max_length=500,blank=True)
+ created_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="training_requirements_created")
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["course_name","department__name","job_title"]
+  indexes=[models.Index(fields=["company","is_active"],name="core_trreq_company_active_idx")]
+ def __str__(self): return f"{self.course_name} - {self.company.name}"
