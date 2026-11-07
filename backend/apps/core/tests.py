@@ -684,3 +684,37 @@ class EmployeeAdmissionTests(TestCase):
   CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
   self.client.force_authenticate(manager)
   self.assertEqual(self.client.get(self.url).status_code,403)
+
+
+class EmployeeAdmissionDocumentTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Admissão Docs",document="77555444000190")
+  self.user=User.objects.create_user(username="rh-admissao-docs",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.client=APIClient(); self.client.force_authenticate(self.user)
+  self.admission=EmployeeAdmission.objects.create(company=self.company,created_by=self.user,full_name="Candidata Documento",employee_number="ADM-DOC",job_title="Analista",planned_hire_date="2026-11-10",required_documents=["identity","address"])
+  self.url=f"/api/companies/{self.company.id}/admissions/{self.admission.id}/documents/"
+ def file(self):
+  return SimpleUploadedFile("identidade.pdf",b"%PDF-1.4 identidade",content_type="application/pdf")
+ def test_upload_admission_document_clears_pending_requirement(self):
+  response=self.client.post(self.url,{"category":"identity","title":"RG da candidata","file":self.file()},format="multipart")
+  self.assertEqual(response.status_code,201,response.data)
+  self.admission.refresh_from_db()
+  self.assertEqual(self.admission.required_documents,["address"])
+  self.assertEqual(self.admission.status,EmployeeAdmission.Status.PENDING)
+  self.assertEqual(EmployeeDocument.objects.filter(admission=self.admission).count(),1)
+ def test_admission_documents_are_transferred_to_employee_on_finalize(self):
+  self.client.post(self.url,{"category":"identity","title":"RG da candidata","file":self.file()},format="multipart")
+  self.client.post(self.url,{"category":"address","title":"Comprovante de endereço","file":self.file()},format="multipart")
+  response=self.client.post(f"/api/companies/{self.company.id}/admissions/{self.admission.id}/finalize/",{},format="json")
+  self.assertEqual(response.status_code,201,response.data)
+  employee=Employee.objects.get(pk=response.data["employee_id"])
+  document=EmployeeDocument.objects.get(title="RG da candidata")
+  self.assertEqual(document.employee,employee)
+  self.assertEqual(document.admission,self.admission)
+ def test_admission_document_endpoint_is_tenant_scoped(self):
+  other=Company.objects.create(name="Empresa Outra Admissão Docs",document="77555444000191")
+  outsider=User.objects.create_user(username="rh-outra-admissao-docs")
+  CompanyMembership.objects.create(company=other,user=outsider,role="hr")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.get(self.url).status_code,404)
