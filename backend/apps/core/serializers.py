@@ -290,7 +290,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
 
 
 
-class EmployeeAdmissionSerializer,EmployeeSeparationSerializer(serializers.ModelSerializer):
+class EmployeeAdmissionSerializer(serializers.ModelSerializer):
  employee_id=serializers.IntegerField(read_only=True)
  class Meta:
   model=EmployeeAdmission
