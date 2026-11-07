@@ -10,7 +10,7 @@ MIDDLEWARE=["django.middleware.security.SecurityMiddleware","django.contrib.sess
 ROOT_URLCONF="config.urls"
 TEMPLATES=[{"BACKEND":"django.template.backends.django.DjangoTemplates","DIRS":[],"APP_DIRS":True,"OPTIONS":{"context_processors":["django.template.context_processors.request","django.contrib.auth.context_processors.auth","django.contrib.messages.context_processors.messages"]}}]
 WSGI_APPLICATION="config.wsgi.application"
-DATABASES={"default":dj_database_url.parse(os.getenv("DATABASE_URL","postgres://markys:change-me-local-only@localhost:5432/markys_rh"),conn_max_age=600)}
+DATABASES={"default":dj_database_url.parse(os.getenv("DATABASE_URL","postgres://markys:change-me-local-only@localhost:5432/markys_rh"),conn_max_age=int(os.getenv("DJANGO_DB_CONN_MAX_AGE","600")))}
 AUTH_PASSWORD_VALIDATORS=[{"NAME":"django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},{"NAME":"django.contrib.auth.password_validation.MinimumLengthValidator"},{"NAME":"django.contrib.auth.password_validation.CommonPasswordValidator"},{"NAME":"django.contrib.auth.password_validation.NumericPasswordValidator"}]
 LANGUAGE_CODE="pt-br"
 TIME_ZONE="America/Manaus"
