@@ -1086,6 +1086,8 @@ def employee_separation_final_report(request,company_id,separation_id):
  if not item.approved_at:
   raise ValidationError({"approval":"O relatório final só pode ser emitido após a homologação do RH."})
  documents=EmployeeDocument.objects.filter(company=membership.company,separation=item).order_by("created_at","id")
+ signature=EmployeeSeparationSignature.objects.select_related("signer").filter(separation=item).first()
+ signature_hash=separation_signature_hash(item,list(documents)) if signature else ""
  events=AuditEvent.objects.filter(company=membership.company,entity_type="employee_separation",entity_id=str(item.id)).select_related("actor").order_by("created_at","id")
  employee=item.employee
  return Response({
@@ -1095,6 +1097,7 @@ def employee_separation_final_report(request,company_id,separation_id):
   "checklist":item.checklist,
   "homologation_checklist":item.homologation_checklist,
   "documents":[{"title":doc.title,"filename":doc.original_filename,"issued_at":doc.issued_at,"expires_at":doc.expires_at,"created_at":doc.created_at,"uploaded_by":doc.uploaded_by.get_full_name() or doc.uploaded_by.get_username()} for doc in documents],
+  "signature":{"signer_name":signature.signer_name,"signer_role":signature.signer_role,"signed_at":signature.signed_at,"report_hash":signature.report_hash,"integrity_valid":signature.report_hash==signature_hash} if signature else None,
   "history":[{"description":event.description,"actor":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at} for event in events]
  })
 
