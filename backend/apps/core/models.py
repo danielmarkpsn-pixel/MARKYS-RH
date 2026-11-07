@@ -311,3 +311,36 @@ class EmployeeAdmission(models.Model):
  class Meta:
   ordering=["-created_at"]
  def __str__(self): return f"{self.full_name} - {self.get_status_display()}"
+
+
+class EmployeeSeparation(models.Model):
+ class Reason(models.TextChoices):
+  RESIGNATION="resignation","Pedido de demissão"
+  DISMISSAL_WITHOUT_CAUSE="dismissal_without_cause","Dispensa sem justa causa"
+  DISMISSAL_WITH_CAUSE="dismissal_with_cause","Dispensa por justa causa"
+  AGREEMENT="agreement","Acordo entre as partes"
+  END_OF_CONTRACT="end_of_contract","Término de contrato"
+  OTHER="other","Outro"
+ class Status(models.TextChoices):
+  DRAFT="draft","Em preparação"
+  PENDING="pending","Pendente"
+  IN_REVIEW="in_review","Em conferência"
+  COMPLETED="completed","Concluído"
+  CANCELLED="cancelled","Cancelado"
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="separations")
+ employee=models.ForeignKey(Employee,on_delete=models.PROTECT,related_name="separations")
+ reason=models.CharField(max_length=32,choices=Reason.choices,default=Reason.OTHER)
+ request_date=models.DateField(default=timezone.now)
+ planned_last_working_day=models.DateField(null=True,blank=True)
+ termination_date=models.DateField(null=True,blank=True)
+ status=models.CharField(max_length=20,choices=Status.choices,default=Status.DRAFT)
+ notes=models.TextField(blank=True)
+ checklist=models.JSONField(default=list,blank=True)
+ responsible=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="employee_separations")
+ completed_at=models.DateTimeField(null=True,blank=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["-created_at"]
+  indexes=[models.Index(fields=["company","status"],name="core_sep_company_status_idx")]
+ def __str__(self): return f"{self.employee.full_name} - {self.get_status_display()}"
