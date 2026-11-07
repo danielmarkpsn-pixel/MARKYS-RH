@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation
 
 User=get_user_model()
 
@@ -735,3 +735,50 @@ class EmployeeAdmissionHistoryTests(TestCase):
   self.assertEqual(response.status_code,200)
   self.assertEqual(len(response.data),1)
   self.assertEqual(response.data[0]["description"],"Admissão criada")
+
+
+class EmployeeSeparationTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Desligamento",document="88765432000190")
+  self.user=User.objects.create_user(username="rh-desligamento",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="D-001",full_name="Colaborador Desligamento",hire_date=date(2024,1,1))
+  self.client=APIClient(); self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/separations/"
+ def payload(self,**extra):
+  data={"employee":self.employee.id,"reason":"resignation","request_date":"2026-11-01","planned_last_working_day":"2026-11-10","checklist":[{"key":"equipment","label":"Devolução de equipamentos","done":True},{"key":"access","label":"Revogação de acessos","done":True}]}
+  data.update(extra); return data
+ def test_create_separation_and_prevent_duplicate_open_process(self):
+  first=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(first.status_code,201,first.data)
+  second=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(second.status_code,400)
+ def test_complete_separation_inactivates_employee_and_preserves_history(self):
+  LeaveRecord.objects.create(company=self.company,employee=self.employee,kind="other",start_date=date(2026,1,1),end_date=date(2026,1,2))
+  created=self.client.post(self.url,self.payload(termination_date="2026-11-10"),format="json")
+  self.assertEqual(created.status_code,201,created.data)
+  response=self.client.post(f"{self.url}{created.data['id']}/complete/",{},format="json")
+  self.assertEqual(response.status_code,200,response.data)
+  self.employee.refresh_from_db()
+  self.assertFalse(self.employee.is_active)
+  self.assertEqual(self.employee.leave_records.count(),1)
+  self.assertEqual(EmployeeSeparation.objects.get(pk=created.data["id"]).status,"completed")
+ def test_completion_requires_date_and_all_checklist_items(self):
+  created=self.client.post(self.url,self.payload(termination_date=None,checklist=[{"key":"equipment","label":"Devolver equipamentos","done":False}]),format="json")
+  self.assertEqual(created.status_code,201,created.data)
+  response=self.client.post(f"{self.url}{created.data['id']}/complete/",{},format="json")
+  self.assertEqual(response.status_code,400)
+  self.employee.refresh_from_db(); self.assertTrue(self.employee.is_active)
+ def test_separation_is_tenant_scoped(self):
+  other=Company.objects.create(name="Outra Empresa Desligamento",document="88765432000191")
+  outsider=User.objects.create_user(username="rh-outro-desligamento")
+  CompanyMembership.objects.create(company=other,user=outsider,role="hr")
+  created=self.client.post(self.url,self.payload(),format="json")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.get(self.url).status_code,404)
+  self.assertEqual(self.client.get(f"{self.url}{created.data['id']}/").status_code,404)
+ def test_manager_cannot_manage_separations(self):
+  manager=User.objects.create_user(username="gestor-desligamento")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(self.url).status_code,403)
