@@ -83,3 +83,6 @@
 
 
 .admission-checklist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 16px;padding:14px;border:1px solid #e3eaf0;border-radius:10px;background:#f8fbfd}.admission-checklist>strong,.admission-checklist>p{grid-column:1/-1;margin:0}.admission-checklist>strong{font-size:12px;color:#2d455a}.admission-checklist>p{font-size:11px;color:#788b9b;margin-top:-4px}.admission-checklist label{display:flex;align-items:center;gap:8px;font-size:12px;color:#52687b}.admission-checklist input{width:15px;height:15px;accent-color:#2778ad}@media(max-width:650px){.admission-checklist{grid-template-columns:1fr}}
+
+
+.admission-upload-form{padding:14px 0 18px;border-bottom:1px solid #e5edf3}.admission-documents-list{padding:16px 0}.admission-documents-list h3{margin:0 0 12px;font-size:14px;color:#29445b}.admission-documents-list>p{font-size:12px;color:#788b9b}.admission-checklist label input[type=checkbox]{flex:0 0 auto}.admission-upload-form .full-width{grid-column:1/-1}.admission-upload-form input[type=file]{padding:10px;background:#f8fbfd;border:1px dashed #b7c9d8;border-radius:8px}
