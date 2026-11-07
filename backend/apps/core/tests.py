@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission
 
 User=get_user_model()
 
