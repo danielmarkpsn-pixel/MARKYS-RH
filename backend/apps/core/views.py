@@ -927,3 +927,14 @@ class EmployeeAdmissionDocumentListCreateView(generics.ListCreateAPIView):
    admission.status=EmployeeAdmission.Status.PENDING if admission.required_documents else EmployeeAdmission.Status.READY
    admission.save(update_fields=["required_documents","status","updated_at"])
   write_audit_event(self.request,admission.company,"admission.document_uploaded","employee_admission",f"Documento anexado à admissão de {admission.full_name}: {document.title}.",entity_id=admission.id,metadata={"document_id":document.id,"category":document.category,"file_size":document.file_size})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def employee_admission_history(request,company_id,admission_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem consultar o histórico da admissão.")
+ admission=get_object_or_404(EmployeeAdmission,company=membership.company,pk=admission_id)
+ events=AuditEvent.objects.filter(company=membership.company,entity_type="employee_admission",entity_id=str(admission.id)).select_related("actor").order_by("-created_at","-id")
+ return Response([{"id":event.id,"action":event.action,"description":event.description,"actor_name":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at,"metadata":event.metadata} for event in events[:100]])
