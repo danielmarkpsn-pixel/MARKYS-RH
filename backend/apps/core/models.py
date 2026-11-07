@@ -261,7 +261,7 @@ class EmployeeDocument(models.Model):
   OTHER="other","Outros"
  company=models.ForeignKey(Company,on_delete=models.CASCADE,related_name="employee_documents")
  employee=models.ForeignKey(Employee,on_delete=models.CASCADE,null=True,blank=True,related_name="documents")
- admission=models.ForeignKey("EmployeeAdmission",on_delete=models.CASCADE,null=True,blank=True,related_name="documents")
+ admission=models.ForeignKey("EmployeeAdmission",on_delete=models.CASCADE,null=True,blank=True,related_name="documents")\n separation=models.ForeignKey("EmployeeSeparation",on_delete=models.CASCADE,null=True,blank=True,related_name="documents")
  category=models.CharField(max_length=24,choices=Category.choices,default=Category.OTHER)
  title=models.CharField(max_length=180)
  description=models.CharField(max_length=500,blank=True)
