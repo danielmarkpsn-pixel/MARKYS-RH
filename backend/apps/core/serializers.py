@@ -132,10 +132,6 @@ class VacationPeriodSerializer(serializers.ModelSerializer):
  employee_number=serializers.SerializerMethodField()
  def get_employee_name(self,obj): return obj.employee.full_name if obj.employee_id else obj.admission.full_name if obj.admission_id else ""
  def get_employee_number(self,obj): return obj.employee.employee_number if obj.employee_id else ""
- def get_certificate_documents(self,obj):
-  if not obj.pk or not hasattr(obj,"certificate_documents"): return []
-  request=self.context.get("request")
-  return [{"id":doc.id,"title":doc.title,"original_filename":doc.original_filename,"file_size":doc.file_size,"download_url":request.build_absolute_uri(f"/api/companies/{doc.company_id}/documents/{doc.id}/download/") if request else f"/api/companies/{doc.company_id}/documents/{doc.id}/download/"} for doc in obj.certificate_documents.all()]
  days_used=serializers.SerializerMethodField()
  days_reserved=serializers.SerializerMethodField()
  days_available=serializers.SerializerMethodField()
@@ -247,7 +243,6 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
  admission=serializers.PrimaryKeyRelatedField(read_only=True)
  separation=serializers.PrimaryKeyRelatedField(read_only=True)
  training=serializers.PrimaryKeyRelatedField(read_only=True)
- certificate_documents=serializers.SerializerMethodField()
  def get_employee_name(self,obj):
   if obj.employee_id: return obj.employee.full_name
   if obj.admission_id: return obj.admission.full_name
@@ -257,7 +252,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
  file=serializers.FileField(write_only=True,required=True)
  class Meta:
   model=EmployeeDocument
-  fields=["id","employee","admission","separation","training","certificate_documents","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
+  fields=["id","employee","admission","separation","training","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
   read_only_fields=["id","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
  def get_download_url(self,obj):
   request=self.context.get("request")
@@ -382,14 +377,18 @@ class EmployeeSeparationSerializer(serializers.ModelSerializer):
 
 
 class EmployeeTrainingSerializer(serializers.ModelSerializer):
+ certificate_documents=serializers.SerializerMethodField()
  employee_name=serializers.CharField(source="employee.full_name",read_only=True)
  employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
  created_by_name=serializers.SerializerMethodField()
  class Meta:
   model=EmployeeTraining
-  fields=["id","employee","employee_name","employee_number","course_name","provider","training_type","start_date","end_date","workload_hours","status","notes","created_by_name","created_at","updated_at"]
+  fields=["id","employee","employee_name","employee_number","certificate_documents","course_name","provider","training_type","start_date","end_date","workload_hours","status","notes","created_by_name","created_at","updated_at"]
   read_only_fields=["id","employee_name","employee_number","created_by_name","created_at","updated_at"]
  def get_created_by_name(self,obj): return obj.created_by.get_full_name() or obj.created_by.get_username()
+ def get_certificate_documents(self,obj):
+  request=self.context.get("request")
+  return [{"id":doc.id,"title":doc.title,"original_filename":doc.original_filename,"file_size":doc.file_size,"download_url":request.build_absolute_uri(f"/api/companies/{doc.company_id}/documents/{doc.id}/download/") if request else f"/api/companies/{doc.company_id}/documents/{doc.id}/download/"} for doc in obj.certificate_documents.all()]
  def validate(self,attrs):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
   if employee and employee.company_id!=self.context.get("company_id"):
