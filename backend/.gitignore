@@ -1,0 +1,11 @@
+# Local Cloudflare secrets (never commit)
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+
+# Local tooling and generated bundles
+.venv/
+.wrangler/
+.python-version
+python_modules/
