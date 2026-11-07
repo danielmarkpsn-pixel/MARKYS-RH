@@ -391,5 +391,5 @@ class EmployeeTraining(models.Model):
  updated_at=models.DateTimeField(auto_now=True)
  class Meta:
   ordering=["-start_date","employee__full_name"]
-  indexes=[models.Index(fields=["company","status","start_date"],name="core_training_company_status_idx")]
+  indexes=[models.Index(fields=["company","status","start_date"],name="core_trn_co_st_idx")]
  def __str__(self): return f"{self.course_name} - {self.employee.full_name}"
