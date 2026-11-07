@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature
 
 User=get_user_model()
 
@@ -880,3 +880,41 @@ class EmployeeSeparationHomologationTests(TestCase):
   CompanyMembership.objects.create(company=other,user=outsider,role="hr");self.client.force_authenticate(outsider)
   response=self.client.get(f"{self.base}{created.data['id']}/report/")
   self.assertEqual(response.status_code,404)
+
+ def prepare_approved_separation(self):
+  created=self.create();self.assertEqual(created.status_code,201,created.data)
+  row=EmployeeSeparation.objects.get(pk=created.data["id"]);row.status="in_review"
+  row.homologation_checklist=[{"key":"documents","label":"Documentos","done":True},{"key":"financial","label":"Financeiro","done":True},{"key":"benefits","label":"Benefícios","done":True}];row.save()
+  EmployeeDocument.objects.create(company=self.company,employee=self.employee,separation=row,category="termination",title="Termo rescisório",file=SimpleUploadedFile("termo.pdf",b"%PDF-1.4 documento",content_type="application/pdf"),original_filename="termo.pdf",content_type="application/pdf",file_size=18,uploaded_by=self.user)
+  approved=self.client.post(f"{self.base}{row.id}/approve/",{"notes":"Conferido pelo RH"},format="json")
+  self.assertEqual(approved.status_code,200,approved.data)
+  return row
+ def test_signing_records_authenticated_user_time_and_hash(self):
+  row=self.prepare_approved_separation()
+  response=self.client.post(f"{self.base}{row.id}/sign/",{},format="json")
+  self.assertEqual(response.status_code,201,response.data)
+  signature=EmployeeSeparationSignature.objects.get(separation=row)
+  self.assertEqual(signature.signer,self.user)
+  self.assertEqual(signature.signer_role,"hr")
+  self.assertEqual(len(signature.report_hash),64)
+  self.assertTrue(response.data["signature"]["integrity_valid"])
+  report=self.client.get(f"{self.base}{row.id}/report/")
+  self.assertTrue(report.data["signature"]["integrity_valid"])
+  self.assertEqual(report.data["signature"]["signer_name"],self.user.get_username())
+ def test_signature_is_idempotent_and_locks_process_changes(self):
+  row=self.prepare_approved_separation()
+  first=self.client.post(f"{self.base}{row.id}/sign/",{},format="json")
+  self.assertEqual(first.status_code,201,first.data)
+  second=self.client.post(f"{self.base}{row.id}/sign/",{},format="json")
+  self.assertEqual(second.status_code,200,second.data)
+  self.assertTrue(second.data["already_signed"])
+  changed=self.client.patch(f"{self.base}{row.id}/",{"notes":"Alteração posterior"},format="json")
+  self.assertEqual(changed.status_code,400)
+  self.assertEqual(EmployeeSeparationSignature.objects.filter(separation=row).count(),1)
+ def test_signed_report_documents_cannot_be_deleted(self):
+  row=self.prepare_approved_separation()
+  self.client.post(f"{self.base}{row.id}/sign/",{},format="json")
+  document=EmployeeDocument.objects.get(separation=row)
+  response=self.client.delete(f"/api/companies/{self.company.id}/documents/{document.id}/")
+  self.assertEqual(response.status_code,400)
+  self.assertTrue(EmployeeDocument.objects.filter(pk=document.id).exists())
