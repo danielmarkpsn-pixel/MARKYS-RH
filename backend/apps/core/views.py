@@ -976,9 +976,12 @@ class EmployeeSeparationDetailView(generics.RetrieveUpdateAPIView):
   item=self.get_object()
   if item.status in ["completed","cancelled"]: raise ValidationError({"status":"O processo encerrado não pode ser editado."})
   before=item.checklist
+  before_homologation=item.homologation_checklist
   item=serializer.save()
   if before!=item.checklist:
    write_audit_event(self.request,item.company,"separation.checklist_updated","employee_separation","Lista de conferência atualizada.",item.employee,{"checklist":item.checklist},item.id)
+  if before_homologation!=item.homologation_checklist:
+   write_audit_event(self.request,item.company,"separation.homologation_checklist_updated","employee_separation","Conferências de homologação atualizadas.",item.employee,{"homologation_checklist":item.homologation_checklist},item.id)
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
