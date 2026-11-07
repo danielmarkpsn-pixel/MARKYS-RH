@@ -250,19 +250,6 @@ def employee_document_upload_path(instance, filename):
  owner_id = instance.employee_id or ("admissions-" + str(instance.admission_id or "unassigned"))
  return f"company_documents/{instance.company_id}/{owner_id}/{uuid.uuid4().hex}.{extension}"
 
-class EmployeeSeparationSignature(models.Model):
- separation=models.OneToOneField(EmployeeSeparation,on_delete=models.PROTECT,related_name="electronic_signature")
- signer=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="employee_separation_signatures")
- signer_name=models.CharField(max_length=180)
- signer_role=models.CharField(max_length=32)
- signed_at=models.DateTimeField(auto_now_add=True)
- report_hash=models.CharField(max_length=64)
- signature_method=models.CharField(max_length=40,default="authenticated_account")
- class Meta:
-  ordering=["-signed_at"]
- def __str__(self): return f"Assinatura de {self.signer_name} - desligamento #{self.separation_id}"
-
-
 class EmployeeDocument(models.Model):
  class Category(models.TextChoices):
   IDENTITY="identity","Identificação"
@@ -364,3 +351,16 @@ class EmployeeSeparation(models.Model):
   ordering=["-created_at"]
   indexes=[models.Index(fields=["company","status"],name="core_sep_company_status_idx")]
  def __str__(self): return f"{self.employee.full_name} - {self.get_status_display()}"
+
+
+class EmployeeSeparationSignature(models.Model):
+ separation=models.OneToOneField(EmployeeSeparation,on_delete=models.PROTECT,related_name="electronic_signature")
+ signer=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="employee_separation_signatures")
+ signer_name=models.CharField(max_length=180)
+ signer_role=models.CharField(max_length=32)
+ signed_at=models.DateTimeField(auto_now_add=True)
+ report_hash=models.CharField(max_length=64)
+ signature_method=models.CharField(max_length=40,default="authenticated_account")
+ class Meta:
+  ordering=["-signed_at"]
+ def __str__(self): return f"Assinatura de {self.signer_name} - desligamento #{self.separation_id}"
