@@ -1061,7 +1061,7 @@ def sign_employee_separation(request,company_id,separation_id):
  if membership.role not in ["owner","admin","hr"]:
   raise PermissionDenied("Somente RH, administradores e proprietários podem assinar o relatório.")
  with transaction.atomic():
-  item=get_object_or_404(EmployeeSeparation.objects.select_for_update().select_related("employee","approved_by"),company=membership.company,pk=separation_id)
+  item=get_object_or_404(EmployeeSeparation.objects.select_for_update(of=("self",)).select_related("employee","approved_by"),company=membership.company,pk=separation_id)
   if not item.approved_at:
    raise ValidationError({"approval":"A homologação precisa estar aprovada antes da assinatura."})
   documents=list(EmployeeDocument.objects.filter(company=membership.company,separation=item).order_by("id"))
