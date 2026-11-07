@@ -3,6 +3,10 @@ main = "backend/cloudflare_worker.py"
 compatibility_date = "2026-11-07"
 compatibility_flags = ["python_workers"]
 
+[observability.logs]
+enabled = true
+invocation_logs = true
+
 [assets]
 directory = "frontend/dist"
 not_found_handling = "single-page-application"
