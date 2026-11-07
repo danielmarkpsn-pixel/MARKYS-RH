@@ -247,7 +247,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
  file=serializers.FileField(write_only=True,required=True)
  class Meta:
   model=EmployeeDocument
-  fields=["id","employee","admission","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
+  fields=["id","employee","admission","separation","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
   read_only_fields=["id","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
  def get_download_url(self,obj):
   request=self.context.get("request")
