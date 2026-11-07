@@ -277,3 +277,28 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
    validated_data["content_type"]=getattr(upload,"content_type","")[:120]
    validated_data["file_size"]=upload.size
   return super().update(instance,validated_data)
+
+
+
+class EmployeeAdmissionSerializer(serializers.ModelSerializer):
+ employee_id=serializers.IntegerField(source="employee_id",read_only=True)
+ class Meta:
+  model=EmployeeAdmission
+  fields=["id","full_name","cpf","email","phone","employee_number","job_title","department","unit","birth_date","planned_hire_date","weekly_hours","required_documents","notes","status","employee_id","completed_at","created_at","updated_at"]
+  read_only_fields=["id","status","employee_id","completed_at","created_at","updated_at"]
+ def validate(self,attrs):
+  company_id=self.context.get("company_id")
+  department=attrs.get("department",getattr(self.instance,"department",None))
+  unit=attrs.get("unit",getattr(self.instance,"unit",None))
+  if department and department.company_id!=company_id: raise serializers.ValidationError({"department":"O departamento não pertence a esta empresa."})
+  if unit and unit.company_id!=company_id: raise serializers.ValidationError({"unit":"A unidade não pertence a esta empresa."})
+  cpf=attrs.get("cpf",getattr(self.instance,"cpf",""))
+  if cpf:
+   digits="".join(ch for ch in cpf if ch.isdigit())
+   if len(digits)!=11: raise serializers.ValidationError({"cpf":"Informe um CPF com 11 dígitos."})
+   attrs["cpf"]=digits
+  docs=attrs.get("required_documents",getattr(self.instance,"required_documents",[]))
+  allowed={"identity","address","education","contract","occupational","benefit"}
+  if not isinstance(docs,list) or any(item not in allowed for item in docs) or len(docs)!=len(set(docs)):
+   raise serializers.ValidationError({"required_documents":"A lista de documentos contém itens inválidos ou repetidos."})
+  return attrs
