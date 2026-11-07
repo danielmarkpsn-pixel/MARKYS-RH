@@ -2,6 +2,7 @@ from datetime import date,datetime,timedelta
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.utils import timezone
 from rest_framework.test import APIClient
 from .models import Company,CompanyMembership,Department,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
