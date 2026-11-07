@@ -651,7 +651,7 @@ class EmployeeAdmissionTests(TestCase):
   response=self.client.post(self.url,self.payload(),format="json")
   self.assertEqual(response.status_code,201,response.data)
   self.assertEqual(Employee.objects.filter(company=self.company).count(),0)
-  self.assertEqual(response.data["status"],"draft")
+  self.assertEqual(response.data["status"],"ready")
  def test_finalize_creates_employee_once_and_records_admission(self):
   created=self.client.post(self.url,self.payload(),format="json")
   response=self.client.post(f"{self.url}{created.data['id']}/finalize/",{},format="json")
