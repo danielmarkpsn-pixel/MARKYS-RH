@@ -8,8 +8,8 @@ directory = "frontend/dist"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/admin/*"]
 
-# Replace the placeholder with the Hyperdrive ID created for the TEST database.
-# Never point this test Worker at the production database.
+# Isolated Neon PostgreSQL database for Cloudflare compatibility testing.
+# Never replace this test binding with the production database.
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-id = "00000000000000000000000000000000"
+id = "83ba71dfbc6d45e087155bc255c38976"
