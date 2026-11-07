@@ -718,3 +718,20 @@ class EmployeeAdmissionDocumentTests(TestCase):
   CompanyMembership.objects.create(company=other,user=outsider,role="hr")
   self.client.force_authenticate(outsider)
   self.assertEqual(self.client.get(self.url).status_code,404)
+
+
+class EmployeeAdmissionHistoryTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Histórico Admissão",document="77555444000192")
+  self.user=User.objects.create_user(username="rh-historico-admissao")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.admission=EmployeeAdmission.objects.create(company=self.company,created_by=self.user,full_name="Pessoa Histórico")
+  self.client=APIClient(); self.client.force_authenticate(self.user)
+ def test_history_returns_only_events_for_selected_admission(self):
+  from .models import AuditEvent
+  AuditEvent.objects.create(company=self.company,actor=self.user,action="admission.created",entity_type="employee_admission",entity_id=str(self.admission.id),description="Admissão criada")
+  AuditEvent.objects.create(company=self.company,actor=self.user,action="employee.updated",entity_type="employee",entity_id="123",description="Outro evento")
+  response=self.client.get(f"/api/companies/{self.company.id}/admissions/{self.admission.id}/history/")
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(len(response.data),1)
+  self.assertEqual(response.data[0]["description"],"Admissão criada")
