@@ -325,6 +325,9 @@ class EmployeeSeparationSerializer(serializers.ModelSerializer):
  def get_responsible_name(self,obj): return obj.responsible.get_full_name() or obj.responsible.get_username()
  def validate(self,attrs):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  status=attrs.get("status")
+  if status in [EmployeeSeparation.Status.COMPLETED,EmployeeSeparation.Status.CANCELLED]:
+   raise serializers.ValidationError({"status":"Use a ação específica para encerrar o processo."})
   if employee and employee.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if employee and not employee.is_active and (not self.instance or self.instance.status not in [EmployeeSeparation.Status.COMPLETED,EmployeeSeparation.Status.CANCELLED]):
