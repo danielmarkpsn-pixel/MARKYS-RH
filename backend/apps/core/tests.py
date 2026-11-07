@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining
 
 User=get_user_model()
 
@@ -918,3 +918,42 @@ class EmployeeSeparationHomologationTests(TestCase):
   response=self.client.delete(f"/api/companies/{self.company.id}/documents/{document.id}/")
   self.assertEqual(response.status_code,400)
   self.assertTrue(EmployeeDocument.objects.filter(pk=document.id).exists())
+
+
+class EmployeeTrainingApiTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Treinamentos",document="55443322000191")
+  self.user=User.objects.create_user(username="rh-treinamento",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="TR-001",full_name="Pessoa Treinamento")
+  self.client=APIClient();self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/trainings/"
+ def payload(self,employee=None):
+  return {"employee":employee or self.employee.id,"course_name":"Segurança no Trabalho","provider":"Instituto Exemplo","training_type":"mandatory","start_date":"2026-11-10","end_date":"2026-11-11","workload_hours":"8.00","notes":"Treinamento anual"}
+ def test_create_and_list_training_for_company(self):
+  created=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(created.status_code,201,created.data)
+  self.assertEqual(created.data["employee_name"],self.employee.full_name)
+  self.assertEqual(self.client.get(self.url).data[0]["course_name"],"Segurança no Trabalho")
+  self.assertTrue(AuditEvent.objects.filter(company=self.company,action="training.created").exists())
+ def test_training_rejects_employee_from_another_company(self):
+  other=Company.objects.create(name="Outra Empresa",document="55443322000192")
+  outsider=Employee.objects.create(company=other,employee_number="OUT-1",full_name="Pessoa Externa")
+  response=self.client.post(self.url,self.payload(outsider.id),format="json")
+  self.assertEqual(response.status_code,400)
+ def test_training_rejects_invalid_dates_and_negative_hours(self):
+  data=self.payload();data["end_date"]="2026-11-09"
+  self.assertEqual(self.client.post(self.url,data,format="json").status_code,400)
+  data=self.payload();data["workload_hours"]="-1"
+  self.assertEqual(self.client.post(self.url,data,format="json").status_code,400)
+ def test_manager_cannot_access_training_records(self):
+  manager=User.objects.create_user(username="gestor-treinamento")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(self.url).status_code,403)
+ def test_completed_training_cannot_be_deleted(self):
+  created=self.client.post(self.url,self.payload(),format="json")
+  item=EmployeeTraining.objects.get(pk=created.data["id"]);item.status=EmployeeTraining.Status.COMPLETED;item.save()
+  response=self.client.delete(f"{self.url}{item.id}/")
+  self.assertEqual(response.status_code,400)
+  self.assertTrue(EmployeeTraining.objects.filter(pk=item.id).exists())
