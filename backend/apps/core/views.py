@@ -9,8 +9,8 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer,EmployeeTrainingSerializer
 
 
 def write_audit_event(request,company,action,entity_type,description,employee=None,metadata=None,entity_id=None):
@@ -1124,3 +1124,50 @@ class EmployeeSeparationDocumentListCreateView(generics.ListCreateAPIView):
    raise ValidationError({"separation":"Não é possível anexar documentos a um processo encerrado."})
   document=serializer.save(company=separation.company,employee=separation.employee,separation=separation,uploaded_by=self.request.user,category=EmployeeDocument.Category.TERMINATION)
   write_audit_event(self.request,separation.company,"separation.document_uploaded","employee_separation",f"Documento rescisório anexado para {separation.employee.full_name}: {document.title}.",separation.employee,{"document_id":document.id,"file_size":document.file_size},separation.id)
+
+
+class EmployeeTrainingListCreateView(generics.ListCreateAPIView):
+ serializer_class=EmployeeTrainingSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Somente RH, administradores e proprietários podem acessar treinamentos.")
+  queryset=EmployeeTraining.objects.filter(company=membership.company).select_related("employee","created_by")
+  employee_id=self.request.query_params.get("employee")
+  status=self.request.query_params.get("status")
+  if employee_id: queryset=queryset.filter(employee_id=employee_id)
+  if status: queryset=queryset.filter(status=status)
+  return queryset
+ def get_serializer_context(self):
+  context=super().get_serializer_context();context["company_id"]=self.kwargs["company_id"];return context
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Seu perfil não pode cadastrar treinamentos.")
+  employee=serializer.validated_data["employee"]
+  training=serializer.save(company=membership.company,created_by=self.request.user)
+  write_audit_event(self.request,membership.company,"training.created","employee_training",f"Treinamento {training.course_name} cadastrado para {employee.full_name}.",employee,{"training_id":training.id,"status":training.status},training.id)
+
+
+class EmployeeTrainingDetailView(generics.RetrieveUpdateDestroyAPIView):
+ serializer_class=EmployeeTrainingSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar treinamentos.")
+  return EmployeeTraining.objects.filter(company=membership.company).select_related("employee","created_by")
+ def get_serializer_context(self):
+  context=super().get_serializer_context();context["company_id"]=self.kwargs["company_id"];return context
+ def perform_update(self,serializer):
+  item=serializer.save()
+  write_audit_event(self.request,item.company,"training.updated","employee_training",f"Treinamento {item.course_name} atualizado para {item.employee.full_name}.",item.employee,{"training_id":item.id,"status":item.status},item.id)
+ def perform_destroy(self,instance):
+  if instance.status==EmployeeTraining.Status.COMPLETED:
+   raise ValidationError({"training":"Treinamentos concluídos não podem ser excluídos; altere o registro apenas mediante correção autorizada."})
+  write_audit_event(self.request,instance.company,"training.deleted","employee_training",f"Treinamento {instance.course_name} removido de {instance.employee.full_name}.",instance.employee,{"training_id":instance.id},instance.id)
+  instance.delete()
