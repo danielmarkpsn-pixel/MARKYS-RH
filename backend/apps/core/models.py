@@ -264,6 +264,7 @@ class EmployeeDocument(models.Model):
  employee=models.ForeignKey(Employee,on_delete=models.CASCADE,null=True,blank=True,related_name="documents")
  admission=models.ForeignKey("EmployeeAdmission",on_delete=models.CASCADE,null=True,blank=True,related_name="documents")
  separation=models.ForeignKey("EmployeeSeparation",on_delete=models.CASCADE,null=True,blank=True,related_name="documents")
+ training=models.ForeignKey("EmployeeTraining",on_delete=models.CASCADE,null=True,blank=True,related_name="certificate_documents")
  category=models.CharField(max_length=24,choices=Category.choices,default=Category.OTHER)
  title=models.CharField(max_length=180)
  description=models.CharField(max_length=500,blank=True)
