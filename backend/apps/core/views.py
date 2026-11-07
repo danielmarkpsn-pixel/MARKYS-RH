@@ -957,7 +957,7 @@ class EmployeeSeparationListCreateView(generics.ListCreateAPIView):
   employee=serializer.validated_data["employee"]
   if EmployeeSeparation.objects.filter(company=membership.company,employee=employee,status__in=["draft","pending","in_review"]).exists():
    raise ValidationError({"employee":"Já existe um processo de desligamento em aberto para este colaborador."})
-  item=serializer.save(company=membership.company,responsible=self.request.user)
+  item=serializer.save(company=membership.company,responsible=self.request.user,homologation_checklist=[{"key":"documents","label":"Documentos rescisórios conferidos","done":False},{"key":"financial","label":"Pendências financeiras conferidas","done":False},{"key":"benefits","label":"Benefícios encerrados ou ajustados","done":False}])
   write_audit_event(self.request,membership.company,"separation.created","employee_separation",f"Desligamento iniciado para {employee.full_name}.",employee,{"reason":item.reason},item.id)
 
 class EmployeeSeparationDetailView(generics.RetrieveUpdateAPIView):
@@ -982,6 +982,25 @@ class EmployeeSeparationDetailView(generics.RetrieveUpdateAPIView):
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+def approve_employee_separation(request,company_id,separation_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem homologar desligamentos.")
+ with transaction.atomic():
+  item=get_object_or_404(EmployeeSeparation.objects.select_for_update(),company=membership.company,pk=separation_id)
+  if item.status in ["completed","cancelled"]: raise ValidationError({"status":"O processo está encerrado."})
+  if item.approved_at: return Response({"approved":True,"message":"Este processo já foi homologado."})
+  if item.status!="in_review": raise ValidationError({"status":"Envie o processo para conferência antes da homologação."})
+  if not item.termination_date: raise ValidationError({"termination_date":"Informe a data efetiva do desligamento."})
+  pending=[entry.get("label","Item") for entry in item.checklist if not entry.get("done")]
+  pending += [entry.get("label","Item") for entry in item.homologation_checklist if not entry.get("done")]
+  if pending: raise ValidationError({"checklist":"Existem conferências pendentes: "+", ".join(pending)})
+  item.approved_by=request.user; item.approved_at=timezone.now(); item.approval_notes=str(request.data.get("notes",""))[:500]
+  item.save(update_fields=["approved_by","approved_at","approval_notes","updated_at"])
+  write_audit_event(request,membership.company,"separation.homologated","employee_separation","Homologação final aprovada pelo RH.",item.employee,{"approval_notes":item.approval_notes},item.id)
+ return Response({"approved":True,"approved_at":item.approved_at,"message":"Homologação aprovada. O processo está liberado para conclusão."})
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def complete_employee_separation(request,company_id,separation_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem concluir desligamentos.")
@@ -989,6 +1008,7 @@ def complete_employee_separation(request,company_id,separation_id):
   item=get_object_or_404(EmployeeSeparation.objects.select_for_update().select_related("employee"),company=membership.company,pk=separation_id)
   if item.status=="completed": return Response({"completed":True,"message":"Este desligamento já foi concluído."})
   if item.status=="cancelled": raise ValidationError({"status":"Não é possível concluir um processo cancelado."})
+  if not item.approved_at: raise ValidationError({"approval":"A homologação final do RH é obrigatória antes da conclusão."})
   if not item.termination_date: raise ValidationError({"termination_date":"Informe a data efetiva do desligamento antes de concluir."})
   pending=[entry.get("label","Item") for entry in item.checklist if not entry.get("done")]
   if pending: raise ValidationError({"checklist":"Conclua os itens pendentes: "+", ".join(pending)})
