@@ -321,7 +321,7 @@ class EmployeeSeparationSerializer(serializers.ModelSerializer):
  class Meta:
   model=EmployeeSeparation
   fields=["id","employee","employee_name","employee_number","reason","request_date","planned_last_working_day","termination_date","status","notes","checklist","responsible","responsible_name","completed_at","created_at","updated_at"]
-  read_only_fields=["id","status","responsible","responsible_name","completed_at","created_at","updated_at"]
+  read_only_fields=["id","responsible","responsible_name","completed_at","created_at","updated_at"]
  def get_responsible_name(self,obj): return obj.responsible.get_full_name() or obj.responsible.get_username()
  def validate(self,attrs):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
