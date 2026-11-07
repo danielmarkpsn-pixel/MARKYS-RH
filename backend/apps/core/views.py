@@ -3,14 +3,15 @@ import hashlib,json
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse
 from datetime import date,datetime,timedelta
+import calendar
 from django.utils import timezone
 from rest_framework import generics
 from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer,EmployeeTrainingSerializer
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer,EmployeeTrainingSerializer,EmployeeTrainingRequirementSerializer
 
 
 def write_audit_event(request,company,action,entity_type,description,employee=None,metadata=None,entity_id=None):
@@ -1195,3 +1196,80 @@ class EmployeeTrainingDocumentListCreateView(generics.ListCreateAPIView):
   training=self.get_training()
   document=serializer.save(company=training.company,employee=training.employee,training=training,category=EmployeeDocument.Category.EDUCATION,uploaded_by=self.request.user)
   write_audit_event(self.request,training.company,"training.certificate_uploaded","employee_training",f"Certificado anexado ao treinamento {training.course_name} de {training.employee.full_name}.",training.employee,{"training_id":training.id,"document_id":document.id,"file_size":document.file_size},training.id)
+
+
+def add_months_to_date(value,months):
+ month_index=value.month-1+months
+ year=value.year+month_index//12
+ month=month_index%12+1
+ day=min(value.day,calendar.monthrange(year,month)[1])
+ return date(year,month,day)
+
+
+class EmployeeTrainingRequirementListCreateView(generics.ListCreateAPIView):
+ serializer_class=EmployeeTrainingRequirementSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Somente RH, administradores e proprietários podem acessar a matriz de treinamentos.")
+  return EmployeeTrainingRequirement.objects.filter(company=membership.company).select_related("department","created_by")
+ def get_serializer_context(self):
+  context=super().get_serializer_context();context["company_id"]=self.kwargs["company_id"];return context
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Seu perfil não pode cadastrar exigências de treinamento.")
+  item=serializer.save(company=membership.company,created_by=self.request.user)
+  write_audit_event(self.request,membership.company,"training_requirement.created","employee_training_requirement",f"Exigência de treinamento {item.course_name} cadastrada.",None,{"requirement_id":item.id,"department_id":item.department_id,"job_title":item.job_title},item.id)
+
+
+class EmployeeTrainingRequirementDetailView(generics.RetrieveUpdateDestroyAPIView):
+ serializer_class=EmployeeTrainingRequirementSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar exigências.")
+  return EmployeeTrainingRequirement.objects.filter(company=membership.company).select_related("department")
+ def get_serializer_context(self):
+  context=super().get_serializer_context();context["company_id"]=self.kwargs["company_id"];return context
+ def perform_update(self,serializer):
+  item=serializer.save()
+  write_audit_event(self.request,item.company,"training_requirement.updated","employee_training_requirement",f"Exigência de treinamento {item.course_name} atualizada.",None,{"requirement_id":item.id},item.id)
+ def perform_destroy(self,instance):
+  write_audit_event(self.request,instance.company,"training_requirement.deleted","employee_training_requirement",f"Exigência de treinamento {instance.course_name} removida.",None,{"requirement_id":instance.id},instance.id)
+  instance.delete()
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def employee_training_compliance_matrix(request,company_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem consultar a matriz.")
+ today=timezone.localdate()
+ employees=list(Employee.objects.filter(company=membership.company,is_active=True).select_related("department").order_by("full_name"))
+ requirements=list(EmployeeTrainingRequirement.objects.filter(company=membership.company,is_active=True).select_related("department"))
+ completed=list(EmployeeTraining.objects.filter(company=membership.company,status=EmployeeTraining.Status.COMPLETED).select_related("employee").order_by("-end_date","-start_date"))
+ rows=[]
+ counts={"compliant":0,"expiring":0,"expired":0,"pending":0}
+ for employee in employees:
+  for requirement in requirements:
+   if requirement.department_id and requirement.department_id!=employee.department_id: continue
+   if requirement.job_title and requirement.job_title.strip().casefold()!=employee.job_title.strip().casefold(): continue
+   matches=[training for training in completed if training.employee_id==employee.id and training.course_name.strip().casefold()==requirement.course_name.strip().casefold()]
+   latest=matches[0] if matches else None
+   completed_on=(latest.end_date or latest.start_date) if latest else None
+   due_date=add_months_to_date(completed_on,requirement.validity_months) if completed_on and requirement.validity_months else None
+   if not latest: status="pending"
+   elif due_date and due_date<today: status="expired"
+   elif due_date and (due_date-today).days<=requirement.due_soon_days: status="expiring"
+   else: status="compliant"
+   counts[status]+=1
+   rows.append({"employee_id":employee.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"department":employee.department.name if employee.department_id else "Sem departamento","job_title":employee.job_title,"requirement_id":requirement.id,"course_name":requirement.course_name,"completed_on":completed_on,"due_date":due_date,"status":status,"status_label":{"compliant":"Em dia","expiring":"Próximo do vencimento","expired":"Vencido","pending":"Pendente"}[status],"training_id":latest.id if latest else None})
+ return Response({"as_of":today,"summary":{"employees":len(employees),"requirements":len(requirements),"items":len(rows),**counts},"results":rows})
