@@ -1,4 +1,5 @@
 from django.db import connection,transaction,models
+import hashlib,json
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse
 from datetime import date,datetime,timedelta
@@ -8,7 +9,7 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer
 
 
@@ -807,9 +808,11 @@ class EmployeeDocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
  def get_serializer_context(self):
   context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
  def perform_update(self,serializer):
+  if serializer.instance.separation_id and EmployeeSeparationSignature.objects.filter(separation_id=serializer.instance.separation_id).exists(): raise ValidationError({"signature":"Documento vinculado a relatório assinado não pode ser alterado."})
   serializer.save()
  def perform_destroy(self,instance):
   membership=self.get_membership()
+  if instance.separation_id and EmployeeSeparationSignature.objects.filter(separation_id=instance.separation_id).exists(): raise ValidationError({"signature":"Documento vinculado a relatório assinado não pode ser removido."})
   write_audit_event(self.request,membership.company,"document_deleted","employee_document",f"Documento removido: {instance.title}",employee=instance.employee,entity_id=instance.id)
   instance.file.delete(save=False)
   instance.delete()
@@ -975,6 +978,7 @@ class EmployeeSeparationDetailView(generics.RetrieveUpdateAPIView):
  def perform_update(self,serializer):
   item=self.get_object()
   if item.status in ["completed","cancelled"]: raise ValidationError({"status":"O processo encerrado não pode ser editado."})
+  if EmployeeSeparationSignature.objects.filter(separation=item).exists(): raise ValidationError({"signature":"O processo possui relatório assinado e não pode mais ser alterado."})
   before=item.checklist
   before_homologation=item.homologation_checklist
   item=serializer.save()
@@ -1033,6 +1037,44 @@ def employee_separation_history(request,company_id,separation_id):
  return Response([{"id":event.id,"action":event.action,"description":event.description,"actor_name":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at,"metadata":event.metadata} for event in events[:100]])
 
 
+
+def separation_signature_hash(item,documents):
+ payload={
+  "company_id":item.company_id,"separation_id":item.id,"employee_id":item.employee_id,
+  "reason":item.reason,"request_date":str(item.request_date),
+  "planned_last_working_day":str(item.planned_last_working_day or ""),
+  "termination_date":str(item.termination_date or ""),"notes":item.notes,
+  "checklist":item.checklist,"homologation_checklist":item.homologation_checklist,
+  "approved_by_id":item.approved_by_id,"approved_at":item.approved_at.isoformat() if item.approved_at else "",
+  "approval_notes":item.approval_notes,
+  "documents":[{"id":doc.id,"title":doc.title,"filename":doc.original_filename,"issued_at":str(doc.issued_at or ""),"expires_at":str(doc.expires_at or ""),"created_at":doc.created_at.isoformat(),"uploaded_by_id":doc.uploaded_by_id} for doc in documents]
+ }
+ canonical=json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":"),default=str)
+ return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def sign_employee_separation(request,company_id,separation_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem assinar o relatório.")
+ with transaction.atomic():
+  item=get_object_or_404(EmployeeSeparation.objects.select_for_update().select_related("employee","approved_by"),company=membership.company,pk=separation_id)
+  if not item.approved_at:
+   raise ValidationError({"approval":"A homologação precisa estar aprovada antes da assinatura."})
+  documents=list(EmployeeDocument.objects.filter(company=membership.company,separation=item).order_by("id"))
+  digest=separation_signature_hash(item,documents)
+  signature=EmployeeSeparationSignature.objects.filter(separation=item).first()
+  if signature:
+   return Response({"signed":True,"already_signed":True,"signature":{"signer_name":signature.signer_name,"signer_role":signature.signer_role,"signed_at":signature.signed_at,"report_hash":signature.report_hash,"integrity_valid":signature.report_hash==digest}})
+  signer_name=request.user.get_full_name() or request.user.get_username()
+  signature=EmployeeSeparationSignature.objects.create(separation=item,signer=request.user,signer_name=signer_name,signer_role=membership.role,report_hash=digest)
+  write_audit_event(request,membership.company,"separation.report_signed","employee_separation",f"Relatório de desligamento assinado eletronicamente por {signer_name}.",item.employee,{"signer_role":membership.role,"report_hash":digest},item.id)
+ return Response({"signed":True,"signature":{"signer_name":signature.signer_name,"signer_role":signature.signer_role,"signed_at":signature.signed_at,"report_hash":signature.report_hash,"integrity_valid":True}},status=201)
+
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def employee_separation_final_report(request,company_id,separation_id):
@@ -1073,6 +1115,7 @@ class EmployeeSeparationDocumentListCreateView(generics.ListCreateAPIView):
   context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; context["separation"]=self.get_separation(); return context
  def perform_create(self,serializer):
   separation=self.get_separation()
+  if EmployeeSeparationSignature.objects.filter(separation=separation).exists(): raise ValidationError({"signature":"Não é possível anexar documentos após a assinatura eletrônica."})
   if separation.status in [EmployeeSeparation.Status.COMPLETED,EmployeeSeparation.Status.CANCELLED]:
    raise ValidationError({"separation":"Não é possível anexar documentos a um processo encerrado."})
   document=serializer.save(company=separation.company,employee=separation.employee,separation=separation,uploaded_by=self.request.user,category=EmployeeDocument.Category.TERMINATION)
