@@ -87,8 +87,11 @@ class CompanyRegistrationSerializer(serializers.Serializer):
 
 
 class LeaveRecordSerializer(serializers.ModelSerializer):
- employee_name=serializers.CharField(source="employee.full_name",read_only=True)
- employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ employee_name=serializers.SerializerMethodField()
+ employee_number=serializers.SerializerMethodField()
+ admission=serializers.PrimaryKeyRelatedField(read_only=True)
+ def get_employee_name(self,obj): return obj.employee.full_name if obj.employee_id else obj.admission.full_name if obj.admission_id else ""
+ def get_employee_number(self,obj): return obj.employee.employee_number if obj.employee_id else ""
  duration_days=serializers.SerializerMethodField()
  class Meta:
   model=LeaveRecord
@@ -242,7 +245,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
  file=serializers.FileField(write_only=True,required=True)
  class Meta:
   model=EmployeeDocument
-  fields=["id","employee","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
+  fields=["id","employee","admission","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
   read_only_fields=["id","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
  def get_download_url(self,obj):
   request=self.context.get("request")
@@ -250,8 +253,13 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
   return request.build_absolute_uri(path) if request else path
  def validate(self,attrs):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  admission=attrs.get("admission",getattr(self.instance,"admission",None))
   if employee and employee.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
+  if admission and admission.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"admission":"A admissão não pertence a esta empresa."})
+  if bool(employee)==bool(admission):
+   raise serializers.ValidationError({"employee":"Vincule o documento a um colaborador ou a uma admissão."})
   issued=attrs.get("issued_at",getattr(self.instance,"issued_at",None))
   expires=attrs.get("expires_at",getattr(self.instance,"expires_at",None))
   if issued and expires and expires<issued:
