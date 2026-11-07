@@ -812,3 +812,39 @@ class EmployeeSeparationDocumentTests(TestCase):
   CompanyMembership.objects.create(company=other,user=outsider,role="hr")
   self.client.force_authenticate(outsider)
   self.assertEqual(self.client.get(self.url).status_code,404)
+
+
+class EmployeeSeparationHomologationTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Homologação",document="88765432000192")
+  self.user=User.objects.create_user(username="rh-homologacao",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="H-001",full_name="Pessoa Homologação")
+  self.client=APIClient();self.client.force_authenticate(self.user)
+  self.base=f"/api/companies/{self.company.id}/separations/"
+ def create(self):
+  return self.client.post(self.base,{"employee":self.employee.id,"reason":"resignation","request_date":"2026-11-01","termination_date":"2026-11-05","checklist":[{"key":"equipment","label":"Devolução de equipamentos","done":True}]},format="json")
+ def test_homologation_requires_all_checks_and_records_approver(self):
+  created=self.create();self.assertEqual(created.status_code,201,created.data)
+  row=EmployeeSeparation.objects.get(pk=created.data["id"]);row.status="in_review"
+  row.homologation_checklist=[{"key":"documents","label":"Documentos","done":True},{"key":"financial","label":"Financeiro","done":True},{"key":"benefits","label":"Benefícios","done":True}];row.save()
+  url=f"{self.base}{created.data['id']}/approve/"
+  approved=self.client.post(url,{"notes":"Conferência concluída"},format="json")
+  self.assertEqual(approved.status_code,200,approved.data)
+  row.refresh_from_db();self.assertEqual(row.approved_by,self.user);self.assertIsNotNone(row.approved_at);self.assertEqual(row.approval_notes,"Conferência concluída")
+ def test_approval_rejects_pending_financial_check(self):
+  created=self.create();row=EmployeeSeparation.objects.get(pk=created.data["id"]);row.status="in_review"
+  row.homologation_checklist=[{"key":"documents","label":"Documentos","done":True},{"key":"financial","label":"Financeiro","done":False},{"key":"benefits","label":"Benefícios","done":True}];row.save()
+  response=self.client.post(f"{self.base}{row.id}/approve/",{},format="json")
+  self.assertEqual(response.status_code,400)
+  row.refresh_from_db();self.assertIsNone(row.approved_at)
+ def test_completion_requires_homologation(self):
+  created=self.create()
+  response=self.client.post(f"{self.base}{created.data['id']}/complete/",{},format="json")
+  self.assertEqual(response.status_code,400)
+  self.employee.refresh_from_db();self.assertTrue(self.employee.is_active)
+ def test_manager_cannot_approve(self):
+  created=self.create();manager=User.objects.create_user(username="gestor-homologacao")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager");self.client.force_authenticate(manager)
+  response=self.client.post(f"{self.base}{created.data['id']}/approve/",{},format="json")
+  self.assertEqual(response.status_code,403)
