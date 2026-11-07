@@ -290,7 +290,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
 
 
 
-class EmployeeAdmissionSerializer(serializers.ModelSerializer):
+class EmployeeAdmissionSerializer,EmployeeSeparationSerializer(serializers.ModelSerializer):
  employee_id=serializers.IntegerField(read_only=True)
  class Meta:
   model=EmployeeAdmission
@@ -311,4 +311,34 @@ class EmployeeAdmissionSerializer(serializers.ModelSerializer):
   allowed={"identity","address","education","contract","occupational","benefit"}
   if not isinstance(docs,list) or any(item not in allowed for item in docs) or len(docs)!=len(set(docs)):
    raise serializers.ValidationError({"required_documents":"A lista de documentos contém itens inválidos ou repetidos."})
+  return attrs
+
+
+class EmployeeSeparationSerializer(serializers.ModelSerializer):
+ employee_name=serializers.CharField(source="employee.full_name",read_only=True)
+ employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ responsible_name=serializers.SerializerMethodField()
+ class Meta:
+  model=EmployeeSeparation
+  fields=["id","employee","employee_name","employee_number","reason","request_date","planned_last_working_day","termination_date","status","notes","checklist","responsible","responsible_name","completed_at","created_at","updated_at"]
+  read_only_fields=["id","status","responsible","responsible_name","completed_at","created_at","updated_at"]
+ def get_responsible_name(self,obj): return obj.responsible.get_full_name() or obj.responsible.get_username()
+ def validate(self,attrs):
+  employee=attrs.get("employee",getattr(self.instance,"employee",None))
+  if employee and employee.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
+  if employee and not employee.is_active and (not self.instance or self.instance.status not in [EmployeeSeparation.Status.COMPLETED,EmployeeSeparation.Status.CANCELLED]):
+   raise serializers.ValidationError({"employee":"Somente colaboradores ativos podem iniciar um desligamento."})
+  request_date=attrs.get("request_date",getattr(self.instance,"request_date",None))
+  planned=attrs.get("planned_last_working_day",getattr(self.instance,"planned_last_working_day",None))
+  termination=attrs.get("termination_date",getattr(self.instance,"termination_date",None))
+  if request_date and planned and planned<request_date:
+   raise serializers.ValidationError({"planned_last_working_day":"A data prevista não pode ser anterior à solicitação."})
+  if termination and request_date and termination<request_date:
+   raise serializers.ValidationError({"termination_date":"A data efetiva não pode ser anterior à solicitação."})
+  checklist=attrs.get("checklist",getattr(self.instance,"checklist",[]))
+  if not isinstance(checklist,list) or any(not isinstance(item,dict) or not item.get("key") or not item.get("label") or not isinstance(item.get("done"),bool) for item in checklist):
+   raise serializers.ValidationError({"checklist":"A lista de conferência contém itens inválidos."})
+  if len({item["key"] for item in checklist})!=len(checklist):
+   raise serializers.ValidationError({"checklist":"Não repita itens na lista de conferência."})
   return attrs
