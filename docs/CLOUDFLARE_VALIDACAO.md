@@ -50,7 +50,7 @@ Requisitos: Node.js, uv e uma instância PostgreSQL de teste acessível localmen
 
 ~~~bash
 cd frontend
-npm ci
+npm install
 npm run build
 ~~~
 
@@ -63,7 +63,7 @@ uv sync --all-groups
 uv run pywrangler dev
 ~~~
 
-5. Aplicar as migrações no banco de teste usando o mesmo DATABASE_URL de teste e executar python manage.py migrate.
+5. Aplicar as migrações no banco de teste com o ambiente Python do backend, usando exclusivamente o DATABASE_URL de teste: entrar em backend e executar python manage.py migrate.
 6. Verificar /api/health/; a resposta esperada é status=ok e database=ok.
 
 ## Critérios de aprovação
