@@ -896,5 +896,34 @@ def finalize_employee_admission(request,company_id,admission_id):
   admission.status=EmployeeAdmission.Status.COMPLETED
   admission.completed_at=timezone.now()
   admission.save(update_fields=["employee","status","completed_at","updated_at"])
+  EmployeeDocument.objects.filter(company=company,admission=admission,employee__isnull=True).update(employee=employee)
   write_audit_event(request,company,"admission.completed","employee_admission",f"Admissão concluída: {employee.full_name}.",employee,{"admission_id":admission.id},admission.id)
  return Response({"completed":True,"employee_id":employee.id,"message":"Admissão concluída e colaborador cadastrado."},status=201)
+
+
+class EmployeeAdmissionDocumentListCreateView(generics.ListCreateAPIView):
+ serializer_class=EmployeeDocumentSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_admission(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar documentos de admissão.")
+  return get_object_or_404(EmployeeAdmission,company=membership.company,pk=self.kwargs["admission_id"])
+ def get_queryset(self):
+  admission=self.get_admission()
+  return EmployeeDocument.objects.filter(company=admission.company,admission=admission).select_related("employee","admission","uploaded_by")
+ def get_serializer_context(self):
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
+ def perform_create(self,serializer):
+  admission=self.get_admission()
+  if admission.status in [EmployeeAdmission.Status.COMPLETED,EmployeeAdmission.Status.CANCELLED]:
+   raise ValidationError({"admission":"Não é possível anexar documentos a um processo encerrado."})
+  document=serializer.save(company=admission.company,admission=admission,uploaded_by=self.request.user)
+  requirement=document.category
+  if requirement in admission.required_documents:
+   admission.required_documents=[item for item in admission.required_documents if item!=requirement]
+   admission.status=EmployeeAdmission.Status.PENDING if admission.required_documents else EmployeeAdmission.Status.READY
+   admission.save(update_fields=["required_documents","status","updated_at"])
+  write_audit_event(self.request,admission.company,"admission.document_uploaded","employee_admission",f"Documento anexado à admissão de {admission.full_name}: {document.title}.",entity_id=admission.id,metadata={"document_id":document.id,"category":document.category,"file_size":document.file_size})
