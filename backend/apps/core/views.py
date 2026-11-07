@@ -1171,3 +1171,27 @@ class EmployeeTrainingDetailView(generics.RetrieveUpdateDestroyAPIView):
    raise ValidationError({"training":"Treinamentos concluídos não podem ser excluídos; altere o registro apenas mediante correção autorizada."})
   write_audit_event(self.request,instance.company,"training.deleted","employee_training",f"Treinamento {instance.course_name} removido de {instance.employee.full_name}.",instance.employee,{"training_id":instance.id},instance.id)
   instance.delete()
+
+
+class EmployeeTrainingDocumentListCreateView(generics.ListCreateAPIView):
+ serializer_class=EmployeeDocumentSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_training(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar certificados.")
+  return get_object_or_404(EmployeeTraining.objects.select_related("employee"),company=membership.company,pk=self.kwargs["training_id"])
+ def get_queryset(self):
+  training=self.get_training()
+  return EmployeeDocument.objects.filter(company=training.company,training=training).select_related("employee","training","uploaded_by")
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  context["training"]=self.get_training()
+  return context
+ def perform_create(self,serializer):
+  training=self.get_training()
+  document=serializer.save(company=training.company,employee=training.employee,training=training,category=EmployeeDocument.Category.EDUCATION,uploaded_by=self.request.user)
+  write_audit_event(self.request,training.company,"training.certificate_uploaded","employee_training",f"Certificado anexado ao treinamento {training.course_name} de {training.employee.full_name}.",training.employee,{"training_id":training.id,"document_id":document.id,"file_size":document.file_size},training.id)
