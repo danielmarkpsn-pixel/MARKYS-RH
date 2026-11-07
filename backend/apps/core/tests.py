@@ -957,3 +957,22 @@ class EmployeeTrainingApiTests(TestCase):
   response=self.client.delete(f"{self.url}{item.id}/")
   self.assertEqual(response.status_code,400)
   self.assertTrue(EmployeeTraining.objects.filter(pk=item.id).exists())
+
+ def test_upload_and_list_training_certificate(self):
+  created=self.client.post(self.url,self.payload(),format="json")
+  training_id=created.data["id"]
+  upload=SimpleUploadedFile("certificado.pdf",b"%PDF-1.4 certificado",content_type="application/pdf")
+  response=self.client.post(f"{self.url}{training_id}/documents/",{"title":"Certificado de conclusão","description":"Documento emitido pelo instrutor","file":upload},format="multipart")
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data["training"],training_id)
+  self.assertEqual(response.data["category"],EmployeeDocument.Category.EDUCATION)
+  listed=self.client.get(f"{self.url}{training_id}/documents/")
+  self.assertEqual(listed.status_code,200)
+  self.assertEqual(len(listed.data),1)
+  self.assertTrue(AuditEvent.objects.filter(company=self.company,action="training.certificate_uploaded").exists())
+ def test_certificate_endpoint_does_not_expose_other_company_training(self):
+  other=Company.objects.create(name="Outra Empresa",document="55443322000193")
+  outsider=Employee.objects.create(company=other,employee_number="OUT-2",full_name="Pessoa Externa")
+  foreign_training=EmployeeTraining.objects.create(company=other,employee=outsider,course_name="Curso externo",start_date=date(2026,11,10),created_by=self.user)
+  response=self.client.get(f"{self.url}{foreign_training.id}/documents/")
+  self.assertEqual(response.status_code,404)
