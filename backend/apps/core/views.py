@@ -915,7 +915,7 @@ class EmployeeAdmissionDocumentListCreateView(generics.ListCreateAPIView):
   admission=self.get_admission()
   return EmployeeDocument.objects.filter(company=admission.company,admission=admission).select_related("employee","admission","uploaded_by")
  def get_serializer_context(self):
-  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; context["admission"]=self.get_admission(); return context
  def perform_create(self,serializer):
   admission=self.get_admission()
   if admission.status in [EmployeeAdmission.Status.COMPLETED,EmployeeAdmission.Status.CANCELLED]:
