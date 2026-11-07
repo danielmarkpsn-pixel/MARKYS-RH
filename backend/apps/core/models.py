@@ -274,3 +274,35 @@ class EmployeeDocument(models.Model):
   ordering=["employee__full_name","category","title"]
   indexes=[models.Index(fields=["company","employee","expires_at"],name="core_empdoc_company_exp_idx")]
  def __str__(self): return f"{self.employee.full_name} - {self.title}"
+
+
+class EmployeeAdmission(models.Model):
+ class Status(models.TextChoices):
+  DRAFT="draft","Em preparação"
+  PENDING="pending_documents","Documentos pendentes"
+  READY="ready","Pronta para concluir"
+  COMPLETED="completed","Admissão concluída"
+  CANCELLED="cancelled","Cancelada"
+ company=models.ForeignKey(Company,on_delete=models.CASCADE,related_name="employee_admissions")
+ full_name=models.CharField(max_length=180)
+ cpf=models.CharField(max_length=14,blank=True)
+ email=models.EmailField(blank=True)
+ phone=models.CharField(max_length=30,blank=True)
+ employee_number=models.CharField(max_length=30,blank=True)
+ job_title=models.CharField(max_length=120,blank=True)
+ department=models.ForeignKey(Department,on_delete=models.SET_NULL,null=True,blank=True,related_name="admissions")
+ unit=models.ForeignKey(CompanyUnit,on_delete=models.SET_NULL,null=True,blank=True,related_name="admissions")
+ birth_date=models.DateField(null=True,blank=True)
+ planned_hire_date=models.DateField(null=True,blank=True)
+ weekly_hours=models.DecimalField(max_digits=5,decimal_places=2,default=40)
+ required_documents=models.JSONField(default=list,blank=True)
+ notes=models.TextField(blank=True)
+ status=models.CharField(max_length=24,choices=Status.choices,default=Status.DRAFT)
+ employee=models.OneToOneField(Employee,on_delete=models.SET_NULL,null=True,blank=True,related_name="admission")
+ created_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="employee_admissions_created")
+ completed_at=models.DateTimeField(null=True,blank=True)
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["-created_at"]
+ def __str__(self): return f"{self.full_name} - {self.get_status_display()}"
