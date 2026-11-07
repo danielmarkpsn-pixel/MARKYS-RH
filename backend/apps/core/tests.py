@@ -585,6 +585,14 @@ class HRNotificationTests(TestCase):
   notification.refresh_from_db()
   self.assertIn("vencimento",notification.title.lower())
   self.assertTrue(notification.is_active)
+ def test_management_command_refreshes_notifications_without_api_request(self):
+  requirement=EmployeeTrainingRequirement.objects.create(company=self.company,course_name="Integração de Segurança",workload_hours=4,created_by=self.user)
+  call_command("refresh_hr_notifications",verbosity=0)
+  notification=HRNotification.objects.get(company=self.company,unique_key=f"training-requirement:{requirement.id}:employee:{self.employee.id}")
+  self.assertEqual(notification.category,"training_compliance")
+  self.assertIn("pendente",notification.title.lower())
+  self.assertTrue(notification.is_active)
+
  def test_notification_can_be_marked_read_and_all_marked_read(self):
   notification=HRNotification.objects.create(company=self.company,category="pending_review",unique_key="review:1",title="Conferência pendente",message="Verificar espelho")
   response=self.client.post(self.url,{"id":notification.id},format="json")
