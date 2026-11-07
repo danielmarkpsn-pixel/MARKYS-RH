@@ -1040,7 +1040,8 @@ def employee_separation_history(request,company_id,separation_id):
 
 def separation_signature_hash(item,documents):
  payload={
-  "company_id":item.company_id,"separation_id":item.id,"employee_id":item.employee_id,
+  "company_id":item.company_id,"company_name":item.company.name,"separation_id":item.id,"employee_id":item.employee_id,
+  "employee":{"name":item.employee.full_name,"number":item.employee.employee_number,"job_title":item.employee.job_title,"department_id":item.employee.department_id,"department_name":item.employee.department.name if item.employee.department_id else "","unit_id":item.employee.unit_id,"unit_name":item.employee.unit.name if item.employee.unit_id else ""},
   "reason":item.reason,"request_date":str(item.request_date),
   "planned_last_working_day":str(item.planned_last_working_day or ""),
   "termination_date":str(item.termination_date or ""),"notes":item.notes,
