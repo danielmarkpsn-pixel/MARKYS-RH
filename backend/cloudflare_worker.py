@@ -1,32 +1,43 @@
 """Cloudflare Python Workers entrypoint for the existing Django application.
 
-This file is intentionally separate from config/wsgi.py so conventional
-Django deployments remain unchanged.
+Django is initialized on the first request, when Worker bindings and secrets
+are available. The conventional Django WSGI deployment remains unchanged.
 """
 import os
 from urllib.parse import quote
 
-from workers import env, wsgi
+from workers import WorkerEntrypoint, wsgi
 
-# Configure Django before importing the WSGI application.
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-os.environ["DJANGO_SECRET_KEY"] = env.DJANGO_SECRET_KEY
-os.environ["DJANGO_ALLOWED_HOSTS"] = env.DJANGO_ALLOWED_HOSTS
-os.environ["DJANGO_DEBUG"] = "false"
-# Hyperdrive exposes connection fields to the Worker. Build a PostgreSQL URL
-# without placing database credentials in source control or Wrangler vars.
-database = env.HYPERDRIVE
-user = quote(str(database.user), safe="")
-password = quote(str(database.password), safe="")
-name = quote(str(database.database), safe="")
-os.environ["DATABASE_URL"] = (
-    f"postgresql://{user}:{password}@{database.host}:{database.port}/{name}"
-)
-# Hyperdrive provides connection pooling; avoid holding per-isolate Django
-# connections open between requests.
-os.environ["DJANGO_DB_CONN_MAX_AGE"] = "0"
+_application = None
 
-from django.core.wsgi import get_wsgi_application  # noqa: E402
 
-application = get_wsgi_application()
-Default = wsgi.entrypoint(application)
+def configure_django(worker_env):
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    os.environ["DJANGO_SECRET_KEY"] = worker_env.DJANGO_SECRET_KEY
+    os.environ["DJANGO_ALLOWED_HOSTS"] = worker_env.DJANGO_ALLOWED_HOSTS
+    os.environ["DJANGO_DEBUG"] = "false"
+
+    # Hyperdrive exposes these connection fields to the Worker. Credentials
+    # are assembled at runtime and are never stored in source control.
+    database = worker_env.HYPERDRIVE
+    user = quote(str(database.user), safe="")
+    password = quote(str(database.password), safe="")
+    name = quote(str(database.database), safe="")
+    os.environ["DATABASE_URL"] = (
+        f"postgresql://{user}:{password}@{database.host}:{database.port}/{name}"
+    )
+
+    # Hyperdrive pools connections; do not retain Django connections between
+    # requests in a serverless isolate.
+    os.environ["DJANGO_DB_CONN_MAX_AGE"] = "0"
+
+
+class Default(WorkerEntrypoint):
+    async def fetch(self, request):
+        global _application
+        if _application is None:
+            configure_django(self.env)
+            from django.core.wsgi import get_wsgi_application
+
+            _application = get_wsgi_application()
+        return await wsgi.fetch(_application, request, self.env)
