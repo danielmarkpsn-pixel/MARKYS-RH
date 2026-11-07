@@ -1006,3 +1006,26 @@ def employee_separation_history(request,company_id,separation_id):
  item=get_object_or_404(EmployeeSeparation,company=membership.company,pk=separation_id)
  events=AuditEvent.objects.filter(company=membership.company,entity_type="employee_separation",entity_id=str(item.id)).select_related("actor").order_by("-created_at","-id")
  return Response([{"id":event.id,"action":event.action,"description":event.description,"actor_name":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at,"metadata":event.metadata} for event in events[:100]])
+
+
+class EmployeeSeparationDocumentListCreateView(generics.ListCreateAPIView):
+ serializer_class=EmployeeDocumentSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_separation(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar documentos de desligamento.")
+  return get_object_or_404(EmployeeSeparation.objects.select_related("employee"),company=membership.company,pk=self.kwargs["separation_id"])
+ def get_queryset(self):
+  separation=self.get_separation()
+  return EmployeeDocument.objects.filter(company=separation.company,separation=separation).select_related("employee","admission","separation","uploaded_by")
+ def get_serializer_context(self):
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; context["separation"]=self.get_separation(); return context
+ def perform_create(self,serializer):
+  separation=self.get_separation()
+  if separation.status in [EmployeeSeparation.Status.COMPLETED,EmployeeSeparation.Status.CANCELLED]:
+   raise ValidationError({"separation":"Não é possível anexar documentos a um processo encerrado."})
+  document=serializer.save(company=separation.company,employee=separation.employee,separation=separation,uploaded_by=self.request.user,category=EmployeeDocument.Category.TERMINATION)
+  write_audit_event(self.request,separation.company,"separation.document_uploaded","employee_separation",f"Documento rescisório anexado para {separation.employee.full_name}: {document.title}.",separation.employee,{"document_id":document.id,"file_size":document.file_size},separation.id)
