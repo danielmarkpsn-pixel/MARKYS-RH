@@ -8,8 +8,8 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated
 from rest_framework.response import Response
-from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument
-from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer
+from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission
+from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer
 
 
 def write_audit_event(request,company,action,entity_type,description,employee=None,metadata=None,entity_id=None):
@@ -826,3 +826,71 @@ def employee_document_download(request,company_id,document_id):
  response=FileResponse(document.file.open("rb"),as_attachment=True,filename=document.original_filename)
  response["X-Content-Type-Options"]="nosniff"
  return response
+
+
+
+class EmployeeAdmissionListCreateView(generics.ListCreateAPIView):
+ serializer_class=EmployeeAdmissionSerializer
+ permission_classes=[IsAuthenticated]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar admissões.")
+  return EmployeeAdmission.objects.filter(company=membership.company).select_related("department","unit","employee")
+ def get_serializer_context(self):
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
+ def perform_create(self,serializer):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Seu perfil não pode abrir admissões.")
+  admission=serializer.save(company=membership.company,created_by=self.request.user)
+  write_audit_event(self.request,membership.company,"admission.created","employee_admission",f"Admissão iniciada para {admission.full_name}.",entity_id=admission.id)
+
+class EmployeeAdmissionDetailView(generics.RetrieveUpdateAPIView):
+ serializer_class=EmployeeAdmissionSerializer
+ permission_classes=[IsAuthenticated]
+ http_method_names=["get","patch","head","options"]
+ def get_membership(self):
+  return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ def get_queryset(self):
+  membership=self.get_membership()
+  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem gerenciar admissões.")
+  return EmployeeAdmission.objects.filter(company=membership.company).select_related("department","unit","employee")
+ def get_serializer_context(self):
+  context=super().get_serializer_context(); context["company_id"]=self.kwargs["company_id"]; return context
+ def perform_update(self,serializer):
+  admission=self.get_object()
+  if admission.status in [EmployeeAdmission.Status.COMPLETED,EmployeeAdmission.Status.CANCELLED]:
+   raise ValidationError({"status":"Esta admissão já foi encerrada e não pode ser editada."})
+  serializer.save()
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def finalize_employee_admission(request,company_id,admission_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem concluir admissões.")
+ with transaction.atomic():
+  company=Company.objects.select_for_update().get(pk=membership.company_id)
+  admission=get_object_or_404(EmployeeAdmission.objects.select_for_update(),pk=admission_id,company=company)
+  if admission.status==EmployeeAdmission.Status.COMPLETED and admission.employee_id:
+   return Response({"completed":True,"employee_id":admission.employee_id,"message":"Esta admissão já foi concluída."})
+  if admission.status==EmployeeAdmission.Status.CANCELLED: raise ValidationError({"status":"Não é possível concluir uma admissão cancelada."})
+  missing=[]
+  for field,label in [("employee_number","Matrícula"),("job_title","Cargo"),("planned_hire_date","Data de admissão")]:
+   if not getattr(admission,field): missing.append(label)
+  if admission.required_documents:
+   missing_docs=admission.required_documents
+   raise ValidationError({"required_documents":"Confirme o recebimento dos documentos pendentes antes de concluir: "+", ".join(missing_docs)})
+  if missing: raise ValidationError({"required_fields":"Preencha os campos obrigatórios: "+", ".join(missing)})
+  if Employee.objects.filter(company=company,employee_number=admission.employee_number).exists():
+   raise ValidationError({"employee_number":"Já existe colaborador com esta matrícula."})
+  if Employee.objects.filter(company=company,is_active=True).count()>=company.active_employee_limit:
+   raise ValidationError({"limit":f"O plano {company.plan_code.upper()} permite até {company.active_employee_limit} colaboradores ativos."})
+  employee=Employee.objects.create(company=company,employee_number=admission.employee_number,full_name=admission.full_name,email=admission.email,job_title=admission.job_title,department=admission.department,unit=admission.unit,birth_date=admission.birth_date,hire_date=admission.planned_hire_date,weekly_hours=admission.weekly_hours,is_active=True)
+  record_employee_schedule(employee,request.user)
+  admission.employee=employee
+  admission.status=EmployeeAdmission.Status.COMPLETED
+  admission.completed_at=timezone.now()
+  admission.save(update_fields=["employee","status","completed_at","updated_at"])
+  write_audit_event(request,company,"admission.completed","employee_admission",f"Admissão concluída: {employee.full_name}.",employee,{"admission_id":admission.id},admission.id)
+ return Response({"completed":True,"employee_id":employee.id,"message":"Admissão concluída e colaborador cadastrado."},status=201)
