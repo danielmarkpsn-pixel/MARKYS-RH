@@ -997,6 +997,8 @@ def approve_employee_separation(request,company_id,separation_id):
   pending=[entry.get("label","Item") for entry in item.checklist if not entry.get("done")]
   pending += [entry.get("label","Item") for entry in item.homologation_checklist if not entry.get("done")]
   if pending: raise ValidationError({"checklist":"Existem conferências pendentes: "+", ".join(pending)})
+  if not EmployeeDocument.objects.filter(company=membership.company,separation=item).exists():
+   raise ValidationError({"documents":"Anexe ao menos um documento rescisório antes da homologação."})
   item.approved_by=request.user; item.approved_at=timezone.now(); item.approval_notes=str(request.data.get("notes",""))[:500]
   item.save(update_fields=["approved_by","approved_at","approval_notes","updated_at"])
   write_audit_event(request,membership.company,"separation.homologated","employee_separation","Homologação final aprovada pelo RH.",item.employee,{"approval_notes":item.approval_notes},item.id)
@@ -1020,26 +1022,6 @@ def complete_employee_separation(request,company_id,separation_id):
   item.status="completed"; item.completed_at=timezone.now(); item.save(update_fields=["status","completed_at","updated_at"])
   write_audit_event(request,membership.company,"separation.completed","employee_separation",f"Desligamento concluído para {employee.full_name}. Cadastro e histórico preservados.",employee,{"termination_date":str(item.termination_date),"reason":item.reason},item.id)
  return Response({"completed":True,"employee_id":employee.id,"message":"Desligamento concluído. O colaborador foi inativado e seu histórico foi preservado."})
-
-@api_view(["POST"])
-@permission_classes([IsAuthenticated])
-def approve_employee_separation_homologation(request,company_id,separation_id):
- membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
- if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem aprovar a homologação.")
- with transaction.atomic():
-  item=get_object_or_404(EmployeeSeparation.objects.select_for_update().select_related("employee"),company=membership.company,pk=separation_id)
-  if item.status in ["completed","cancelled"]: raise ValidationError({"status":"O processo já está encerrado."})
-  if item.homologation_approved_at: return Response({"approved":True,"message":"A homologação já foi aprovada."})
-  pending=[entry.get("label","Item") for entry in item.homologation_checklist if not entry.get("done")]
-  if pending: raise ValidationError({"homologation_checklist":"Conclua as conferências: "+", ".join(pending)})
-  if not EmployeeDocument.objects.filter(company=membership.company,separation=item).exists():
-   raise ValidationError({"documents":"Anexe ao menos um documento rescisório antes da aprovação."})
-  item.homologation_approved_at=timezone.now()
-  item.homologation_approved_by=request.user
-  item.status=EmployeeSeparation.Status.IN_REVIEW
-  item.save(update_fields=["homologation_approved_at","homologation_approved_by","status","updated_at"])
-  write_audit_event(request,membership.company,"separation.homologation_approved","employee_separation",f"Homologação do desligamento de {item.employee.full_name} aprovada pelo RH.",item.employee,{"checklist":item.homologation_checklist,"approved_by":request.user.get_username()},item.id)
- return Response({"approved":True,"approved_at":item.homologation_approved_at,"approved_by":request.user.get_full_name() or request.user.get_username()})
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
