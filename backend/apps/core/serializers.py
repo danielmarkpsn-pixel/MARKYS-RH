@@ -281,7 +281,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
 
 
 class EmployeeAdmissionSerializer(serializers.ModelSerializer):
- employee_id=serializers.IntegerField(source="employee_id",read_only=True)
+ employee_id=serializers.IntegerField(read_only=True)
  class Meta:
   model=EmployeeAdmission
   fields=["id","full_name","cpf","email","phone","employee_number","job_title","department","unit","birth_date","planned_hire_date","weekly_hours","required_documents","notes","status","employee_id","completed_at","created_at","updated_at"]
