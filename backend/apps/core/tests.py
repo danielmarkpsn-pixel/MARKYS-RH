@@ -835,6 +835,7 @@ class EmployeeSeparationHomologationTests(TestCase):
   created=self.create();self.assertEqual(created.status_code,201,created.data)
   row=EmployeeSeparation.objects.get(pk=created.data["id"]);row.status="in_review"
   row.homologation_checklist=[{"key":"documents","label":"Documentos","done":True},{"key":"financial","label":"Financeiro","done":True},{"key":"benefits","label":"Benefícios","done":True}];row.save()
+  EmployeeDocument.objects.create(company=self.company,employee=self.employee,separation=row,category="termination",title="Termo rescisório",file=SimpleUploadedFile("termo.pdf",b"%PDF-1.4 documento",content_type="application/pdf"),original_filename="termo.pdf",content_type="application/pdf",file_size=18,uploaded_by=self.user)
   url=f"{self.base}{created.data['id']}/approve/"
   approved=self.client.post(url,{"notes":"Conferência concluída"},format="json")
   self.assertEqual(approved.status_code,200,approved.data)
