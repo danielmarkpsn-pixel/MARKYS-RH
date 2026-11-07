@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining
+from .models import Company,CompanyMembership,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
 
 User=get_user_model()
 
@@ -976,3 +976,53 @@ class EmployeeTrainingApiTests(TestCase):
   foreign_training=EmployeeTraining.objects.create(company=other,employee=outsider,course_name="Curso externo",start_date=date(2026,11,10),created_by=self.user)
   response=self.client.get(f"{self.url}{foreign_training.id}/documents/")
   self.assertEqual(response.status_code,404)
+
+
+class EmployeeTrainingRequirementApiTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Matriz",document="66554433000190")
+  self.other=Company.objects.create(name="Outra Empresa Matriz",document="66554433000191")
+  self.department=Department.objects.create(company=self.company,name="Operacional")
+  self.user=User.objects.create_user(username="rh-matriz",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="MX-001",full_name="Colaborador Matriz",department=self.department,job_title="Técnico")
+  self.client=APIClient();self.client.force_authenticate(self.user)
+  self.base=f"/api/companies/{self.company.id}/"
+  self.requirements_url=self.base+"training-requirements/"
+ def payload(self,**extra):
+  data={"course_name":"Segurança no Trabalho","department":self.department.id,"job_title":"Técnico","workload_hours":"8","validity_months":12,"due_soon_days":30,"is_active":True}
+  data.update(extra);return data
+ def test_create_requirement_and_audit(self):
+  response=self.client.post(self.requirements_url,self.payload(),format="json")
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data["department_name"],"Operacional")
+  self.assertTrue(AuditEvent.objects.filter(company=self.company,action="training_requirement.created").exists())
+ def test_requirement_rejects_foreign_department(self):
+  foreign=Department.objects.create(company=self.other,name="Externo")
+  response=self.client.post(self.requirements_url,self.payload(department=foreign.id),format="json")
+  self.assertEqual(response.status_code,400)
+ def test_matrix_marks_pending_and_completed_training(self):
+  self.client.post(self.requirements_url,self.payload(),format="json")
+  url=self.base+"training-compliance/"
+  pending=self.client.get(url)
+  self.assertEqual(pending.status_code,200,pending.data)
+  self.assertEqual(pending.data["summary"]["pending"],1)
+  EmployeeTraining.objects.create(company=self.company,employee=self.employee,course_name="Segurança no Trabalho",start_date=date(2026,1,10),end_date=date(2026,1,10),status="completed",created_by=self.user)
+  completed=self.client.get(url)
+  self.assertEqual(completed.data["summary"]["compliant"],1)
+  self.assertEqual(completed.data["results"][0]["status"],"compliant")
+ def test_matrix_applies_department_and_job_title_scope(self):
+  self.client.post(self.requirements_url,self.payload(),format="json")
+  other=Employee.objects.create(company=self.company,employee_number="MX-002",full_name="Outro Cargo",job_title="Analista")
+  response=self.client.get(self.base+"training-compliance/")
+  self.assertEqual(response.data["summary"]["items"],1)
+ def test_matrix_is_tenant_scoped_and_role_restricted(self):
+  self.client.post(self.requirements_url,self.payload(),format="json")
+  outsider=User.objects.create_user(username="rh-matriz-outra")
+  CompanyMembership.objects.create(company=self.other,user=outsider,role="hr")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.get(self.base+"training-compliance/").status_code,404)
+  manager=User.objects.create_user(username="gestor-matriz")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(self.base+"training-compliance/").status_code,403)
