@@ -856,3 +856,27 @@ class EmployeeSeparationHomologationTests(TestCase):
   CompanyMembership.objects.create(company=self.company,user=manager,role="manager");self.client.force_authenticate(manager)
   response=self.client.post(f"{self.base}{created.data['id']}/approve/",{},format="json")
   self.assertEqual(response.status_code,403)
+
+ def test_final_report_requires_homologation(self):
+  created=self.create()
+  response=self.client.get(f"{self.base}{created.data['id']}/report/")
+  self.assertEqual(response.status_code,400)
+ def test_final_report_contains_checklists_documents_and_history(self):
+  created=self.create();row=EmployeeSeparation.objects.get(pk=created.data["id"]);row.status="in_review"
+  row.homologation_checklist=[{"key":"documents","label":"Documentos","done":True},{"key":"financial","label":"Financeiro","done":True},{"key":"benefits","label":"Benefícios","done":True}];row.save()
+  EmployeeDocument.objects.create(company=self.company,employee=self.employee,separation=row,category="termination",title="Termo rescisório",file=SimpleUploadedFile("termo.pdf",b"%PDF-1.4 documento",content_type="application/pdf"),original_filename="termo.pdf",content_type="application/pdf",file_size=18,uploaded_by=self.user)
+  approved=self.client.post(f"{self.base}{row.id}/approve/",{"notes":"Conferido pelo RH"},format="json")
+  self.assertEqual(approved.status_code,200,approved.data)
+  response=self.client.get(f"{self.base}{row.id}/report/")
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(response.data["employee"]["name"],self.employee.full_name)
+  self.assertEqual(response.data["separation"]["approved_by"],self.user.get_username())
+  self.assertEqual(response.data["documents"][0]["filename"],"termo.pdf")
+  self.assertTrue(response.data["checklist"][0]["done"])
+  self.assertTrue(any("Homologação final aprovada" in event["description"] for event in response.data["history"]))
+ def test_final_report_is_tenant_scoped(self):
+  created=self.create();other=Company.objects.create(name="Empresa sem acesso",document="77665544000193")
+  outsider=User.objects.create_user(username="rh-relatorio-isolado")
+  CompanyMembership.objects.create(company=other,user=outsider,role="hr");self.client.force_authenticate(outsider)
+  response=self.client.get(f"{self.base}{created.data['id']}/report/")
+  self.assertEqual(response.status_code,404)
