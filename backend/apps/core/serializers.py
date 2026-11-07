@@ -241,7 +241,11 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
  employee_name=serializers.SerializerMethodField()
  employee_number=serializers.SerializerMethodField()
  admission=serializers.PrimaryKeyRelatedField(read_only=True)
- def get_employee_name(self,obj): return obj.employee.full_name if obj.employee_id else obj.admission.full_name if obj.admission_id else ""
+ separation=serializers.PrimaryKeyRelatedField(read_only=True)
+ def get_employee_name(self,obj):
+  if obj.employee_id: return obj.employee.full_name
+  if obj.admission_id: return obj.admission.full_name
+  return obj.separation.employee.full_name if obj.separation_id else ""
  def get_employee_number(self,obj): return obj.employee.employee_number if obj.employee_id else ""
  download_url=serializers.SerializerMethodField()
  file=serializers.FileField(write_only=True,required=True)
@@ -256,12 +260,15 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
  def validate(self,attrs):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
   admission=attrs.get("admission",getattr(self.instance,"admission",self.context.get("admission")))
+  separation=attrs.get("separation",getattr(self.instance,"separation",self.context.get("separation")))
   if employee and employee.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if admission and admission.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"admission":"A admissão não pertence a esta empresa."})
-  if bool(employee)==bool(admission):
-   raise serializers.ValidationError({"employee":"Vincule o documento a um colaborador ou a uma admissão."})
+  if separation and separation.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"separation":"O desligamento não pertence a esta empresa."})
+  if sum(bool(value) for value in [employee,admission,separation])!=1:
+   raise serializers.ValidationError({"employee":"Vincule o documento a um colaborador, admissão ou desligamento."})
   issued=attrs.get("issued_at",getattr(self.instance,"issued_at",None))
   expires=attrs.get("expires_at",getattr(self.instance,"expires_at",None))
   if issued and expires and expires<issued:
@@ -287,7 +294,6 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
    validated_data["content_type"]=getattr(upload,"content_type","")[:120]
    validated_data["file_size"]=upload.size
   return super().update(instance,validated_data)
-
 
 
 class EmployeeAdmissionSerializer(serializers.ModelSerializer):
