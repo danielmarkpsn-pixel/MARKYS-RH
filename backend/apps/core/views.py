@@ -1033,6 +1033,29 @@ def employee_separation_history(request,company_id,separation_id):
  return Response([{"id":event.id,"action":event.action,"description":event.description,"actor_name":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at,"metadata":event.metadata} for event in events[:100]])
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def employee_separation_final_report(request,company_id,separation_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem emitir o relatório.")
+ item=get_object_or_404(EmployeeSeparation.objects.select_related("employee","employee__department","employee__unit","responsible","approved_by"),company=membership.company,pk=separation_id)
+ if not item.approved_at:
+  raise ValidationError({"approval":"O relatório final só pode ser emitido após a homologação do RH."})
+ documents=EmployeeDocument.objects.filter(company=membership.company,separation=item).order_by("created_at","id")
+ events=AuditEvent.objects.filter(company=membership.company,entity_type="employee_separation",entity_id=str(item.id)).select_related("actor").order_by("created_at","id")
+ employee=item.employee
+ return Response({
+  "company_name":membership.company.name,
+  "separation":{"id":item.id,"reason":item.get_reason_display(),"request_date":item.request_date,"planned_last_working_day":item.planned_last_working_day,"termination_date":item.termination_date,"status":item.get_status_display(),"notes":item.notes,"created_at":item.created_at,"completed_at":item.completed_at,"responsible":item.responsible.get_full_name() or item.responsible.get_username(),"approved_by":item.approved_by.get_full_name() or item.approved_by.get_username() if item.approved_by else "","approved_at":item.approved_at,"approval_notes":item.approval_notes},
+  "employee":{"name":employee.full_name,"number":employee.employee_number,"job_title":employee.job_title,"department":employee.department.name if employee.department_id else "","unit":employee.unit.name if employee.unit_id else ""},
+  "checklist":item.checklist,
+  "homologation_checklist":item.homologation_checklist,
+  "documents":[{"title":doc.title,"filename":doc.original_filename,"issued_at":doc.issued_at,"expires_at":doc.expires_at,"created_at":doc.created_at,"uploaded_by":doc.uploaded_by.get_full_name() or doc.uploaded_by.get_username()} for doc in documents],
+  "history":[{"description":event.description,"actor":event.actor.get_full_name() or event.actor.get_username(),"created_at":event.created_at} for event in events]
+ })
+
+
 class EmployeeSeparationDocumentListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeDocumentSerializer
  permission_classes=[IsAuthenticated]
