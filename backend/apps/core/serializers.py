@@ -132,6 +132,10 @@ class VacationPeriodSerializer(serializers.ModelSerializer):
  employee_number=serializers.SerializerMethodField()
  def get_employee_name(self,obj): return obj.employee.full_name if obj.employee_id else obj.admission.full_name if obj.admission_id else ""
  def get_employee_number(self,obj): return obj.employee.employee_number if obj.employee_id else ""
+ def get_certificate_documents(self,obj):
+  if not obj.pk or not hasattr(obj,"certificate_documents"): return []
+  request=self.context.get("request")
+  return [{"id":doc.id,"title":doc.title,"original_filename":doc.original_filename,"file_size":doc.file_size,"download_url":request.build_absolute_uri(f"/api/companies/{doc.company_id}/documents/{doc.id}/download/") if request else f"/api/companies/{doc.company_id}/documents/{doc.id}/download/"} for doc in obj.certificate_documents.all()]
  days_used=serializers.SerializerMethodField()
  days_reserved=serializers.SerializerMethodField()
  days_available=serializers.SerializerMethodField()
@@ -242,6 +246,8 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
  employee_number=serializers.SerializerMethodField()
  admission=serializers.PrimaryKeyRelatedField(read_only=True)
  separation=serializers.PrimaryKeyRelatedField(read_only=True)
+ training=serializers.PrimaryKeyRelatedField(read_only=True)
+ certificate_documents=serializers.SerializerMethodField()
  def get_employee_name(self,obj):
   if obj.employee_id: return obj.employee.full_name
   if obj.admission_id: return obj.admission.full_name
@@ -251,7 +257,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
  file=serializers.FileField(write_only=True,required=True)
  class Meta:
   model=EmployeeDocument
-  fields=["id","employee","admission","separation","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
+  fields=["id","employee","admission","separation","training","certificate_documents","employee_name","employee_number","category","title","description","issued_at","expires_at","file","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
   read_only_fields=["id","original_filename","content_type","file_size","download_url","uploaded_by","created_at","updated_at"]
  def get_download_url(self,obj):
   request=self.context.get("request")
@@ -261,10 +267,17 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
   admission=attrs.get("admission",getattr(self.instance,"admission",self.context.get("admission")))
   separation=attrs.get("separation",getattr(self.instance,"separation",self.context.get("separation")))
+  training=attrs.get("training",getattr(self.instance,"training",self.context.get("training")))
   if employee and employee.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"employee":"O colaborador não pertence a esta empresa."})
   if admission and admission.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"admission":"A admissão não pertence a esta empresa."})
+  if training and training.company_id!=self.context.get("company_id"):
+   raise serializers.ValidationError({"training":"O treinamento não pertence a esta empresa."})
+  if training and employee and training.employee_id!=employee.id:
+   raise serializers.ValidationError({"employee":"O colaborador não corresponde ao treinamento informado."})
+  if training and (admission or separation):
+   raise serializers.ValidationError({"training":"O certificado não pode pertencer simultaneamente a outro processo."})
   if separation and separation.company_id!=self.context.get("company_id"):
    raise serializers.ValidationError({"separation":"O desligamento não pertence a esta empresa."})
   if admission and separation:
@@ -273,7 +286,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"employee":"O colaborador não corresponde à admissão informada."})
   if separation and employee and separation.employee_id!=employee.id:
    raise serializers.ValidationError({"employee":"O colaborador não corresponde ao desligamento informado."})
-  if not employee and not admission and not separation:
+  if not employee and not admission and not separation and not training:
    raise serializers.ValidationError({"employee":"Vincule o documento a um colaborador, admissão ou desligamento."})
   issued=attrs.get("issued_at",getattr(self.instance,"issued_at",None))
   expires=attrs.get("expires_at",getattr(self.instance,"expires_at",None))
