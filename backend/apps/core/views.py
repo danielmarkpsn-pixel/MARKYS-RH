@@ -1012,7 +1012,6 @@ def complete_employee_separation(request,company_id,separation_id):
   if item.status=="completed": return Response({"completed":True,"message":"Este desligamento já foi concluído."})
   if item.status=="cancelled": raise ValidationError({"status":"Não é possível concluir um processo cancelado."})
   if not item.approved_at: raise ValidationError({"approval":"A homologação final do RH é obrigatória antes da conclusão."})
-  if not item.homologation_approved_at: raise ValidationError({"homologation":"A homologação final do RH deve ser aprovada antes de concluir o desligamento."})
   if not item.termination_date: raise ValidationError({"termination_date":"Informe a data efetiva do desligamento antes de concluir."})
   pending=[entry.get("label","Item") for entry in item.checklist if not entry.get("done")]
   if pending: raise ValidationError({"checklist":"Conclua os itens pendentes: "+", ".join(pending)})
