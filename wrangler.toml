@@ -1,4 +1,4 @@
-name = "markys-rh"
+name = "markys-rh-test"
 main = "backend/cloudflare_worker.py"
 compatibility_date = "2026-11-07"
 compatibility_flags = ["python_workers"]
