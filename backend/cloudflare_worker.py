@@ -4,9 +4,17 @@ Django is initialized on the first request, when Worker bindings and secrets
 are available. The conventional Django WSGI deployment remains unchanged.
 """
 import os
+import sys
+from pathlib import Path
 from urllib.parse import quote
 
 from workers import WorkerEntrypoint, wsgi
+
+# The Wrangler project is at repository root; add the existing backend folder
+# so imports such as config.settings and apps.core resolve without moving code.
+BACKEND_DIR = str(Path(__file__).resolve().parent)
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
 
 _application = None
 
