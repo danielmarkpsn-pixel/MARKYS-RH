@@ -375,7 +375,7 @@ class EmployeeTrainingSerializer(serializers.ModelSerializer):
  class Meta:
   model=EmployeeTraining
   fields=["id","employee","employee_name","employee_number","course_name","provider","training_type","start_date","end_date","workload_hours","status","notes","created_by_name","created_at","updated_at"]
-  read_only_fields=["id","employee_name","employee_number","status","created_by_name","created_at","updated_at"]
+  read_only_fields=["id","employee_name","employee_number","created_by_name","created_at","updated_at"]
  def get_created_by_name(self,obj): return obj.created_by.get_full_name() or obj.created_by.get_username()
  def validate(self,attrs):
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
