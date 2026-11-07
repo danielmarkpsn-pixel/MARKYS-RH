@@ -87,11 +87,8 @@ class CompanyRegistrationSerializer(serializers.Serializer):
 
 
 class LeaveRecordSerializer(serializers.ModelSerializer):
- employee_name=serializers.SerializerMethodField()
- employee_number=serializers.SerializerMethodField()
- admission=serializers.PrimaryKeyRelatedField(read_only=True)
- def get_employee_name(self,obj): return obj.employee.full_name if obj.employee_id else obj.admission.full_name if obj.admission_id else ""
- def get_employee_number(self,obj): return obj.employee.employee_number if obj.employee_id else ""
+ employee_name=serializers.CharField(source="employee.full_name",read_only=True)
+ employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
  duration_days=serializers.SerializerMethodField()
  class Meta:
   model=LeaveRecord
@@ -241,8 +238,11 @@ class EmployeeScheduleAssignmentSerializer(serializers.ModelSerializer):
 
 
 class EmployeeDocumentSerializer(serializers.ModelSerializer):
- employee_name=serializers.CharField(source="employee.full_name",read_only=True)
- employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
+ employee_name=serializers.SerializerMethodField()
+ employee_number=serializers.SerializerMethodField()
+ admission=serializers.PrimaryKeyRelatedField(read_only=True)
+ def get_employee_name(self,obj): return obj.employee.full_name if obj.employee_id else obj.admission.full_name if obj.admission_id else ""
+ def get_employee_number(self,obj): return obj.employee.employee_number if obj.employee_id else ""
  download_url=serializers.SerializerMethodField()
  file=serializers.FileField(write_only=True,required=True)
  class Meta:
