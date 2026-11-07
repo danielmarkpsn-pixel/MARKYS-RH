@@ -356,6 +356,11 @@ class EmployeeSeparationSerializer(serializers.ModelSerializer):
   if termination and request_date and termination<request_date:
    raise serializers.ValidationError({"termination_date":"A data efetiva não pode ser anterior à solicitação."})
   checklist=attrs.get("checklist",getattr(self.instance,"checklist",[]))
+  homologation=attrs.get("homologation_checklist",getattr(self.instance,"homologation_checklist",[]))
+  if not isinstance(homologation,list) or any(not isinstance(item,dict) or not item.get("key") or not item.get("label") or not isinstance(item.get("done"),bool) for item in homologation):
+   raise serializers.ValidationError({"homologation_checklist":"A homologação contém itens inválidos."})
+  if len({item["key"] for item in homologation})!=len(homologation):
+   raise serializers.ValidationError({"homologation_checklist":"Não repita itens na homologação."})
   if not isinstance(checklist,list) or any(not isinstance(item,dict) or not item.get("key") or not item.get("label") or not isinstance(item.get("done"),bool) for item in checklist):
    raise serializers.ValidationError({"checklist":"A lista de conferência contém itens inválidos."})
   if len({item["key"] for item in checklist})!=len(checklist):
