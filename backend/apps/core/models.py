@@ -364,3 +364,32 @@ class EmployeeSeparationSignature(models.Model):
  class Meta:
   ordering=["-signed_at"]
  def __str__(self): return f"Assinatura de {self.signer_name} - desligamento #{self.separation_id}"
+
+
+class EmployeeTraining(models.Model):
+ class TrainingType(models.TextChoices):
+  INTERNAL="internal","Interno"
+  EXTERNAL="external","Externo"
+  MANDATORY="mandatory","Obrigatório"
+ class Status(models.TextChoices):
+  PLANNED="planned","Planejado"
+  IN_PROGRESS="in_progress","Em andamento"
+  COMPLETED="completed","Concluído"
+  CANCELLED="cancelled","Cancelado"
+ company=models.ForeignKey(Company,on_delete=models.PROTECT,related_name="employee_trainings")
+ employee=models.ForeignKey(Employee,on_delete=models.PROTECT,related_name="trainings")
+ course_name=models.CharField(max_length=180)
+ provider=models.CharField(max_length=180,blank=True)
+ training_type=models.CharField(max_length=16,choices=TrainingType.choices,default=TrainingType.INTERNAL)
+ start_date=models.DateField()
+ end_date=models.DateField(null=True,blank=True)
+ workload_hours=models.DecimalField(max_digits=7,decimal_places=2,default=0)
+ status=models.CharField(max_length=16,choices=Status.choices,default=Status.PLANNED)
+ notes=models.CharField(max_length=1000,blank=True)
+ created_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="employee_trainings_created")
+ created_at=models.DateTimeField(auto_now_add=True)
+ updated_at=models.DateTimeField(auto_now=True)
+ class Meta:
+  ordering=["-start_date","employee__full_name"]
+  indexes=[models.Index(fields=["company","status","start_date"],name="core_training_company_status_idx")]
+ def __str__(self): return f"{self.course_name} - {self.employee.full_name}"
