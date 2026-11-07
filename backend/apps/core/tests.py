@@ -635,3 +635,52 @@ class EmployeeDocumentTests(TestCase):
   CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
   self.client.force_authenticate(manager)
   self.assertEqual(self.client.get(self.url).status_code,403)
+
+
+class EmployeeAdmissionTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Admissão",document="66555444000199",active_employee_limit=1)
+  self.user=User.objects.create_user(username="rh-admissao",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.client=APIClient(); self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/admissions/"
+ def payload(self,**extra):
+  data={"full_name":"Nova Pessoa","employee_number":"ADM-001","job_title":"Analista","planned_hire_date":"2026-11-10","weekly_hours":"40.00","required_documents":[]}
+  data.update(extra); return data
+ def test_create_admission_does_not_create_active_employee(self):
+  response=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(Employee.objects.filter(company=self.company).count(),0)
+  self.assertEqual(response.data["status"],"draft")
+ def test_finalize_creates_employee_once_and_records_admission(self):
+  created=self.client.post(self.url,self.payload(),format="json")
+  response=self.client.post(f"{self.url}{created.data['id']}/finalize/",{},format="json")
+  self.assertEqual(response.status_code,201,response.data)
+  employee=Employee.objects.get(company=self.company,employee_number="ADM-001")
+  self.assertTrue(employee.is_active)
+  self.assertEqual(response.data["employee_id"],employee.id)
+  again=self.client.post(f"{self.url}{created.data['id']}/finalize/",{},format="json")
+  self.assertEqual(again.status_code,200)
+  self.assertEqual(Employee.objects.filter(company=self.company).count(),1)
+ def test_required_documents_block_finalization(self):
+  created=self.client.post(self.url,self.payload(required_documents=["identity","contract"]),format="json")
+  response=self.client.post(f"{self.url}{created.data['id']}/finalize/",{},format="json")
+  self.assertEqual(response.status_code,400)
+  self.assertEqual(Employee.objects.filter(company=self.company).count(),0)
+ def test_starter_limit_is_enforced_when_finalizing(self):
+  Employee.objects.create(company=self.company,employee_number="EXIST-1",full_name="Ativo")
+  created=self.client.post(self.url,self.payload(),format="json")
+  response=self.client.post(f"{self.url}{created.data['id']}/finalize/",{},format="json")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("limit",response.data)
+ def test_admission_is_company_scoped_and_manager_forbidden(self):
+  other=Company.objects.create(name="Outra Empresa Admissão",document="66555444000270")
+  outsider=User.objects.create_user(username="rh-admissao-outro")
+  CompanyMembership.objects.create(company=other,user=outsider,role="hr")
+  created=self.client.post(self.url,self.payload(),format="json")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.get(self.url).status_code,404)
+  manager=User.objects.create_user(username="gestor-admissao")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(self.url).status_code,403)
