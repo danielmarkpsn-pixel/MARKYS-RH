@@ -246,18 +246,21 @@ import uuid
 
 def employee_document_upload_path(instance, filename):
  extension=filename.rsplit(".",1)[-1].lower() if "." in filename else "bin"
- return f"company_documents/{instance.company_id}/{instance.employee_id}/{uuid.uuid4().hex}.{extension}"
+ owner_id = instance.employee_id or ("admissions-" + str(instance.admission_id or "unassigned"))
+ return f"company_documents/{instance.company_id}/{owner_id}/{uuid.uuid4().hex}.{extension}"
 
 class EmployeeDocument(models.Model):
  class Category(models.TextChoices):
   IDENTITY="identity","Identificação"
+  ADDRESS="address","Comprovante de endereço"
   CONTRACT="contract","Contrato e admissão"
   EDUCATION="education","Formação e certificados"
   BENEFIT="benefit","Benefícios"
   OCCUPATIONAL="occupational","Saúde ocupacional"
   OTHER="other","Outros"
  company=models.ForeignKey(Company,on_delete=models.CASCADE,related_name="employee_documents")
- employee=models.ForeignKey(Employee,on_delete=models.CASCADE,related_name="documents")
+ employee=models.ForeignKey(Employee,on_delete=models.CASCADE,null=True,blank=True,related_name="documents")
+ admission=models.ForeignKey("EmployeeAdmission",on_delete=models.CASCADE,null=True,blank=True,related_name="documents")
  category=models.CharField(max_length=24,choices=Category.choices,default=Category.OTHER)
  title=models.CharField(max_length=180)
  description=models.CharField(max_length=500,blank=True)
