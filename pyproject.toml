@@ -16,3 +16,6 @@ dev = [
   "workers-py",
   "workers-runtime-sdk",
 ]
+
+[tool.uv]
+package = false
