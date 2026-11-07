@@ -757,6 +757,12 @@ class EmployeeSeparationTests(TestCase):
   LeaveRecord.objects.create(company=self.company,employee=self.employee,kind="other",start_date=date(2026,1,1),end_date=date(2026,1,2))
   created=self.client.post(self.url,self.payload(termination_date="2026-11-10"),format="json")
   self.assertEqual(created.status_code,201,created.data)
+  row=EmployeeSeparation.objects.get(pk=created.data["id"])
+  row.status="in_review"
+  row.homologation_checklist=[{"key":"documents","label":"Documentos","done":True},{"key":"financial","label":"Financeiro","done":True},{"key":"benefits","label":"Benefícios","done":True}]
+  row.save()
+  approved=self.client.post(f"{self.url}{created.data['id']}/approve/",{},format="json")
+  self.assertEqual(approved.status_code,200,approved.data)
   response=self.client.post(f"{self.url}{created.data['id']}/complete/",{},format="json")
   self.assertEqual(response.status_code,200,response.data)
   self.employee.refresh_from_db()
