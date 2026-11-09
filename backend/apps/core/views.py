@@ -38,6 +38,14 @@ class CompanyRegistrationView(generics.CreateAPIView):
  permission_classes=[AllowAny]
  authentication_classes=[]
 
+ def create(self,request,*args,**kwargs):
+  try:
+   return super().create(request,*args,**kwargs)
+  except Exception:
+   import logging
+   logging.getLogger(__name__).exception("Unhandled error during company registration")
+   raise
+
 class MyCompaniesView(generics.ListAPIView):
  serializer_class=MembershipSerializer
  permission_classes=[IsAuthenticated]
