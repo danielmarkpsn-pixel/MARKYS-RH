@@ -7,6 +7,9 @@ compatibility_flags = ["python_workers"]
 enabled = true
 invocation_logs = true
 
+[observability.traces]
+enabled = false
+
 [vars]
 DJANGO_ALLOWED_HOSTS = "markys-rh-test.danielmarkpsn.workers.dev"
 
