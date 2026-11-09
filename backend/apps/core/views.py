@@ -28,7 +28,9 @@ def health(request):
  try:
   connection.ensure_connection()
   return Response({"status":"ok","database":"ok"})
- except Exception:
+ except Exception as exc:
+  import logging
+  logging.getLogger(__name__).exception("Health database check failed: %s", type(exc).__name__)
   return Response({"status":"degraded","database":"unavailable"},status=503)
 
 class CompanyRegistrationView(generics.CreateAPIView):
