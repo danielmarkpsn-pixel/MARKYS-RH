@@ -3,6 +3,14 @@ main = "backend/cloudflare_worker.py"
 compatibility_date = "2026-11-07"
 compatibility_flags = ["python_workers"]
 
+# Keep dashboard-configured non-secret variables during Wrangler deployments.
+keep_vars = true
+
+# Require the Django secret to exist before deploying.
+# The secret value must be configured in Cloudflare; never commit it here.
+[secrets]
+required = ["DJANGO_SECRET_KEY"]
+
 [observability.logs]
 enabled = true
 invocation_logs = true
