@@ -32,7 +32,7 @@ def configure_django(worker_env):
     password = quote(str(database.password), safe="")
     name = quote(str(database.database), safe="")
     os.environ["DATABASE_URL"] = (
-        f"postgresql://{user}:{password}@{database.host}:{database.port}/{name}"
+        f"postgresql://{user}:{password}@{database.host}:{database.port}/{name}?sslmode=disable"
     )
 
     # Hyperdrive pools connections; do not retain Django connections between
