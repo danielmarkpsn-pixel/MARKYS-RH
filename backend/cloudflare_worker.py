@@ -35,9 +35,6 @@ def configure_django(worker_env):
         f"postgresql://{user}:{password}@{database.host}:{database.port}/{name}?sslmode=disable"
     )
 
-    # Use the pure-Python pg8000 driver in Cloudflare Workers. The ordinary
-    # server deployment continues using Django's standard psycopg backend.
-    os.environ["DJANGO_DB_ENGINE"] = "django_pg8000"
     os.environ["DJANGO_DB_CONN_MAX_AGE"] = "0"
 
     # The WSGI adapter executes synchronous Django code in the Worker event
