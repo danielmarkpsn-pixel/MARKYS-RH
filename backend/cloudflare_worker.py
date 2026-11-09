@@ -3,6 +3,7 @@
 Django is initialized on the first request, when Worker bindings and secrets
 are available. The conventional Django WSGI deployment remains unchanged.
 """
+import asyncio
 import os
 import sys
 from pathlib import Path
@@ -15,6 +16,9 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 _application = None
+# Cloudflare runs requests asynchronously. Serialize the synchronous Django
+# request stack so its ORM is never accessed concurrently within this isolate.
+_django_request_lock = asyncio.Lock()
 
 
 def configure_django(worker_env):
@@ -36,6 +40,11 @@ def configure_django(worker_env):
     os.environ["DJANGO_DB_ENGINE"] = "django_pg8000"
     os.environ["DJANGO_DB_CONN_MAX_AGE"] = "0"
 
+    # The WSGI adapter executes synchronous Django code in the Worker event
+    # loop. This opt-out is safe only because the complete request is guarded
+    # by _django_request_lock below; never enable it in ordinary deployments.
+    os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
+
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
@@ -45,4 +54,6 @@ class Default(WorkerEntrypoint):
             from django.core.wsgi import get_wsgi_application
 
             _application = get_wsgi_application()
-        return await wsgi.fetch(_application, request, self.env)
+
+        async with _django_request_lock:
+            return await wsgi.fetch(_application, request, self.env)
