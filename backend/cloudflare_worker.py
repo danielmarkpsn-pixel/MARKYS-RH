@@ -10,8 +10,6 @@ from urllib.parse import quote
 
 from workers import WorkerEntrypoint, wsgi
 
-# The Wrangler project is at repository root; add the existing backend folder
-# so imports such as config.settings and apps.core resolve without moving code.
 BACKEND_DIR = str(Path(__file__).resolve().parent)
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
@@ -25,8 +23,6 @@ def configure_django(worker_env):
     os.environ["DJANGO_ALLOWED_HOSTS"] = worker_env.DJANGO_ALLOWED_HOSTS
     os.environ["DJANGO_DEBUG"] = "false"
 
-    # Hyperdrive exposes these connection fields to the Worker. Credentials
-    # are assembled at runtime and are never stored in source control.
     database = worker_env.HYPERDRIVE
     user = quote(str(database.user), safe="")
     password = quote(str(database.password), safe="")
@@ -35,8 +31,9 @@ def configure_django(worker_env):
         f"postgresql://{user}:{password}@{database.host}:{database.port}/{name}?sslmode=disable"
     )
 
-    # Hyperdrive pools connections; do not retain Django connections between
-    # requests in a serverless isolate.
+    # Use the pure-Python pg8000 driver in Cloudflare Workers. The ordinary
+    # server deployment continues using Django's standard psycopg backend.
+    os.environ["DJANGO_DB_ENGINE"] = "django_pg8000"
     os.environ["DJANGO_DB_CONN_MAX_AGE"] = "0"
 
 
