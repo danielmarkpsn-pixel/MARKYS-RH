@@ -8,7 +8,11 @@ dependencies = [
   "djangorestframework>=3.16,<3.17",
   "djangorestframework-simplejwt>=5.5,<6",
   "dj-database-url>=2.3,<3",
-  "psycopg[binary]>=3.2,<4",
+  # Pyodide ships OpenSSL-backed hashlib algorithms as an installable package.
+  "hashlib",
+  # Cloudflare Hyperdrive supports psycopg; omit the binary extra because
+  # psycopg-binary does not publish PyEmscripten wheels.
+  "psycopg>=3.2,<4",
 ]
 
 [dependency-groups]
