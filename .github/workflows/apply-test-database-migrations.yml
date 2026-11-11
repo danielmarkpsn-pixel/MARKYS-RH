@@ -44,13 +44,20 @@ jobs:
           from django.db import connection
           host = connection.settings_dict["HOST"] or ""
           with connection.cursor() as cursor:
-              cursor.execute("SELECT current_database()")
-              database_name = cursor.fetchone()[0]
+              cursor.execute("""
+                  SELECT current_database(), current_user,
+                         has_schema_privilege(current_user, %s, %s)
+              """, ["public", "CREATE"])
+              database_name, database_user, can_create = cursor.fetchone()
           print("Database target verified:", database_name)
+          print("Database role used by GitHub Actions:", database_user)
+          print("Can CREATE in public schema:", can_create)
           if database_name != "markys_rh_test":
               raise SystemExit("STOP: database name is not markys_rh_test; no migrations were applied.")
           if not host.endswith("neon.tech"):
               raise SystemExit("STOP: database host is not a Neon endpoint; no migrations were applied.")
+          if not can_create:
+              raise SystemExit("STOP: GitHub Actions database role lacks CREATE on public; no migrations were applied.")
           '
 
       - name: Show pending migration plan
