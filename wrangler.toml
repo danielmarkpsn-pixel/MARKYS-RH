@@ -1,8 +1,7 @@
 name = "markys-rh-test"
 main = "backend/cloudflare_worker.py"
-# Keep Python Workers on the pre-3.14 runtime while validating Django's
-# PBKDF2 password hasher; Pyodide 314 removed OpenSSL-backed hashlib functions.
-compatibility_date = "2026-09-07"
+# Use a date supported by Python Workers Hyperdrive; install the Pyodide hashlib package for OpenSSL-backed PBKDF2.
+compatibility_date = "2026-11-11"
 compatibility_flags = ["python_workers"]
 
 # Keep dashboard-configured non-secret variables during Wrangler deployments.
