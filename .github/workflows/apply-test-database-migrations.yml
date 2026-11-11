@@ -42,8 +42,7 @@ jobs:
           fi
           python manage.py shell -c '
           from django.db import connection
-          from urllib.parse import urlparse
-          host = urlparse(connection.settings_dict["HOST"] if connection.settings_dict["HOST"] else "").hostname or ""
+          host = connection.settings_dict["HOST"] or ""
           with connection.cursor() as cursor:
               cursor.execute("SELECT current_database()")
               database_name = cursor.fetchone()[0]
