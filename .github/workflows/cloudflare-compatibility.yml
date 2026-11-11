@@ -32,10 +32,12 @@ jobs:
           cache-dependency-glob: pyproject.toml
 
       - name: Install Cloudflare Python Worker dependencies
-        run: uv sync --all-groups
+        # pywrangler resolves against PyPI and the Pyodide package index.
+        # Do not use `uv sync` here: it resolves Worker-only packages against PyPI.
+        run: uvx --from workers-py pywrangler sync
 
       - name: Validate Wrangler package build (dry run)
         env:
           DJANGO_SECRET_KEY: ci-only-not-for-production
           DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
-        run: uv run pywrangler deploy --dry-run
+        run: uvx --from workers-py pywrangler deploy --dry-run
