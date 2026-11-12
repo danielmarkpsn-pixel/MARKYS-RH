@@ -8,7 +8,7 @@ on:
 
 jobs:
   package:
-    name: Build Cloudflare Worker package
+    name: Build Cloudflare frontend package
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -21,6 +21,8 @@ jobs:
 
       - name: Build React assets
         working-directory: frontend
+        env:
+          VITE_API_URL: ${{ vars.MARKYS_RH_TEST_API_URL }}
         run: |
           npm install
           npm run build
@@ -32,8 +34,6 @@ jobs:
           cache-dependency-glob: pyproject.toml
 
       - name: Install Cloudflare Python Worker dependencies
-        # pywrangler resolves against PyPI and the Pyodide package index.
-        # Do not use `uv sync` here: it resolves Worker-only packages against PyPI.
         run: uvx --from workers-py pywrangler sync
 
       - name: Validate Wrangler package build (dry run)
