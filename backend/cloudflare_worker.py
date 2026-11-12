@@ -22,7 +22,9 @@ _django_request_lock = asyncio.Lock()
 
 
 def configure_django(worker_env):
-    # Force the project settings: a pre-existing runtime value must not silently\n    # make Django fall back to its default PBKDF2 password hasher.\n    os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
+    # Force the project settings: a pre-existing runtime value must not silently
+    # make Django fall back to its default PBKDF2 password hasher.
+    os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
     os.environ["DJANGO_SECRET_KEY"] = worker_env.DJANGO_SECRET_KEY
     os.environ["DJANGO_ALLOWED_HOSTS"] = worker_env.DJANGO_ALLOWED_HOSTS
     os.environ["DJANGO_DEBUG"] = "false"
