@@ -49,6 +49,9 @@ class CompanyRegistrationTests(TestCase):
   self.assertEqual(company.plan_code,"starter")
   self.assertEqual(company.active_employee_limit,100)
   self.assertEqual(membership.role,CompanyMembership.Role.OWNER)
+  owner=User.objects.get(pk=membership.user_id)
+  self.assertTrue(owner.check_password("UmaSenhaMuitoForte!2026"))
+  self.assertTrue(owner.password.startswith("argon2$"))
 
 
 class LeaveRecordTests(TestCase):
