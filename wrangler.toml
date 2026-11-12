@@ -1,6 +1,6 @@
 name = "markys-rh-test"
 main = "backend/cloudflare_worker.py"
-# Use a date supported by Python Workers Hyperdrive; install the Pyodide hashlib package for OpenSSL-backed PBKDF2.
+# Compatibility date for the Python Workers runtime and Hyperdrive.
 compatibility_date = "2026-11-11"
 compatibility_flags = ["python_workers"]
 
