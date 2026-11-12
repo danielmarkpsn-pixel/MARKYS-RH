@@ -18,6 +18,7 @@ Oferecer uma plataforma profissional de RH para múltiplas empresas, com isolame
 - `frontend/`: aplicação web React + TypeScript + Vite.
 - `backend/`: API Django REST Framework.
 - `.github/workflows/`: validações automatizadas do frontend e backend.
+- `render.yaml`: configuração do backend de teste no Render.
 
 ## Frontend web
 
@@ -36,23 +37,22 @@ A interface inicial já contempla:
 2. Entre na pasta `frontend`.
 3. Execute `npm install`.
 4. Execute `npm run dev`.
-5. Para apontar para uma API hospedada em outro endereço, configure `VITE_API_URL` no ambiente do frontend.
+5. Para apontar para uma API hospedada em outro endereço, configure `VITE_API_URL`.
 
-Por padrão, as chamadas usam a mesma origem do frontend, permitindo configurar um proxy reverso para encaminhar `/api` ao backend.
+O frontend usa a variável `VITE_API_URL` como endereço-base da API. Nos builds de teste do GitHub Actions, o valor vem da variável de repositório `MARKYS_RH_TEST_API_URL`. Depois que o serviço de teste for criado no Render, configure essa variável com a URL pública do backend, sem barra no final.
 
-Para gerar a versão de produção, execute `npm run build`. Os arquivos serão gerados em `frontend/dist`.
-
-## Backend disponível
+## Backend
 
 - Django + Django REST Framework.
 - PostgreSQL configurável por `DATABASE_URL`.
+- Driver PostgreSQL psycopg 3 com pacote binário para servidor Python convencional.
 - Autenticação JWT.
 - Cadastro inicial de empresa e usuário proprietário.
 - Plano Starter definido no servidor com limite de 100 colaboradores ativos.
 - Cadastro e consulta de colaboradores por empresa.
 - Unidades e departamentos vinculados à empresa.
-- Migrações iniciais do banco.
-- Testes automatizados de limite e isolamento multiempresa.
+- Módulos de férias, afastamentos, frequência, documentos, admissões, desligamentos, treinamentos, auditoria e notificações.
+- Migrações do banco e testes automatizados de limite e isolamento multiempresa.
 
 ### Rotas principais
 
@@ -65,7 +65,7 @@ Para gerar a versão de produção, execute `npm run build`. Os arquivos serão 
 | GET/POST | `/api/companies/{id}/employees/` | Consultar/cadastrar colaboradores |
 | GET/POST | `/api/companies/{id}/units/` | Consultar/cadastrar unidades |
 | GET/POST | `/api/companies/{id}/departments/` | Consultar/cadastrar departamentos |
-| GET | `/api/health/` | Verificar aplicação e banco |
+| GET | `/api/health/` | Verificar aplicação e conexão com banco |
 
 O limite é aplicado a colaboradores ativos e também é verificado quando um cadastro inativo é reativado. A contagem e a criação são protegidas por transação e bloqueio da empresa no PostgreSQL.
 
@@ -78,6 +78,18 @@ O limite é aplicado a colaboradores ativos e também é verificado quando um ca
 5. Execute `python manage.py migrate` dentro da pasta `backend`.
 6. Inicie com `python manage.py runserver`.
 
+## Hospedagem de teste
+
+A arquitetura de teste mantém o frontend na Cloudflare e executa a API Django em um serviço Python convencional no Render. O PostgreSQL permanece no Neon.
+
+O arquivo `render.yaml` cria somente o serviço `markys-rh-api-test`, no plano gratuito para validação inicial. A variável `DATABASE_URL` deve ser preenchida no Render com a conexão do Neon de teste. O script `backend/render_build.sh` bloqueia a execução das migrações se o banco não for exatamente `markys_rh_test` em um host Neon.
+
+Após o primeiro deploy, configure a variável de repositório do GitHub `MARKYS_RH_TEST_API_URL` com a URL do serviço Render. O frontend passará a enviar as chamadas diretamente à API Django. O CORS do backend está preparado para a origem de teste atual da Cloudflare.
+
+**Atenção:** este serviço é exclusivo para testes. Não configure nele a URL do banco de produção. O armazenamento local de documentos no plano de teste é temporário; antes de produção, configure armazenamento persistente S3 compatível (por exemplo, Cloudflare R2) ou outra solução persistente.
+
+O plano gratuito do Render pode suspender o serviço após inatividade. A hospedagem de produção deverá usar um plano adequado à disponibilidade esperada.
+
 ## Segurança e privacidade
 
 - Isolamento de dados por empresa validado no servidor.
@@ -88,9 +100,7 @@ O limite é aplicado a colaboradores ativos e também é verificado quando um ca
 
 ## Próximos módulos
 
-Departamentos e unidades com gestão completa, férias e afastamentos, ponto e frequência, remuneração e benefícios, documentos e contratos, treinamentos, avaliações, saúde ocupacional, desligamentos, relatórios e configurações.
-
-Recursos de folha de pagamento e obrigações legais exigirão validação especializada e atualização normativa antes de uso oficial.
+Continuar a revisão e evolução dos módulos de RH, incluindo folha de pagamento e obrigações legais, com validação especializada e atualização normativa antes de uso oficial.
 
 ## Desenvolvimento
 
