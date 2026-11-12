@@ -24,4 +24,6 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Build production frontend
+        env:
+          VITE_API_URL: ${{ vars.MARKYS_RH_TEST_API_URL }}
         run: npm run build
