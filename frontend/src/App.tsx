@@ -107,6 +107,7 @@ async function request<T>(path: string, token?: string, options: RequestInit = {
       response = await send(activeToken);
     } else {
       localStorage.removeItem("markys-rh-session");
+      window.dispatchEvent(new Event("markys-rh-session-expired"));
     }
   }
   const data = await response.json().catch(() => ({}));
@@ -305,6 +306,16 @@ export default function App() {
       setEmployees(rows); setDepartments(departmentRows); setUnits(unitRows); setLeaveRecords(leaveRows); setTimeEntries(timeRows); setMonthlyReport(monthlyRows); setAttendanceSummary(dailyRows); setWorkSchedules(scheduleRows); setVacationPeriods(vacationRows);
     }
   }
+
+  useEffect(() => {
+    const handleExpiredSession = () => {
+      setToken(null); setCompanies([]); setEmployees([]); setDepartments([]); setUnits([]);
+      setLeaveRecords([]); setTimeEntries([]); setAttendanceSummary(null); setMonthlyReport(null);
+      setCompanyId(null); setPage("Início"); setError("Sua sessão expirou. Entre novamente.");
+    };
+    window.addEventListener("markys-rh-session-expired", handleExpiredSession);
+    return () => window.removeEventListener("markys-rh-session-expired", handleExpiredSession);
+  }, []);
 
   useEffect(() => {
     if (!token) return;
