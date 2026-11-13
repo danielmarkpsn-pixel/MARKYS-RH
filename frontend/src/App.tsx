@@ -118,10 +118,7 @@ async function request<T>(path: string, token?: string, options: RequestInit = {
 }
 
 export default function App() {
-  const [token, setToken] = useState<UserSession | null>(() => {
-    const saved = localStorage.getItem("markys-rh-session");
-    return saved ? JSON.parse(saved) as UserSession : null;
-  });
+  const [token, setToken] = useState<UserSession | null>(() => getSavedSession());
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyId, setCompanyId] = useState<number | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
