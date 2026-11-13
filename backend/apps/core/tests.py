@@ -37,12 +37,27 @@ class EmployeeTenantAndLimitTests(TestCase):
   self.assertEqual(response.data["company"],self.company.id)
 
 class CompanyRegistrationTests(TestCase):
- def test_registration_creates_starter_company_and_owner(self):
-  response=self.client.post("/api/auth/register-company/",{
+ def payload(self):
+  return {
    "company_name":"Nova Empresa","document":"12.345.678/0001-95",
    "owner_name":"Pessoa Responsável","email":"responsavel@example.com",
    "password":"UmaSenhaMuitoForte!2026","password_confirm":"UmaSenhaMuitoForte!2026",
-  },content_type="application/json")
+  }
+ def test_public_company_registration_is_blocked(self):
+  response=self.client.post("/api/auth/register-company/",self.payload(),content_type="application/json")
+  self.assertEqual(response.status_code,401)
+  self.assertFalse(Company.objects.filter(document="12345678000195").exists())
+ def test_non_staff_company_owner_cannot_provision_another_company(self):
+  user=User.objects.create_user(username="owner@example.com",email="owner@example.com",password="SenhaForte!2026")
+  company=Company.objects.create(name="Empresa existente",document="12345678000195")
+  CompanyMembership.objects.create(company=company,user=user,role=CompanyMembership.Role.OWNER)
+  self.client.force_authenticate(user)
+  response=self.client.post("/api/auth/register-company/",self.payload(),format="json")
+  self.assertEqual(response.status_code,403)
+ def test_platform_staff_can_create_starter_company_and_owner(self):
+  admin=User.objects.create_superuser(username="platform-admin",email="platform@example.com",password="SenhaForte!2026")
+  self.client.force_authenticate(admin)
+  response=self.client.post("/api/auth/register-company/",self.payload(),format="json")
   self.assertEqual(response.status_code,201)
   company=Company.objects.get(document="12345678000195")
   membership=CompanyMembership.objects.get(company=company)
