@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework import generics
 from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
-from rest_framework.permissions import AllowAny,IsAuthenticated
+from rest_framework.permissions import AllowAny,IsAuthenticated,IsAdminUser
 from rest_framework.response import Response
 from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
 from .services.hr_notifications import refresh_company_hr_notifications
@@ -35,8 +35,8 @@ def health(request):
 
 class CompanyRegistrationView(generics.CreateAPIView):
  serializer_class=CompanyRegistrationSerializer
- permission_classes=[AllowAny]
- authentication_classes=[]
+ # Somente administradores da plataforma podem provisionar novas empresas.
+ permission_classes=[IsAdminUser]
 
  def create(self,request,*args,**kwargs):
   try:
