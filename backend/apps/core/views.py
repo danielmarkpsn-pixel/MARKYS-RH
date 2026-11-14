@@ -3,7 +3,7 @@ from django.db import connection,transaction,models
 import hashlib,json
 from PIL import Image,UnidentifiedImageError
 from django.shortcuts import get_object_or_404
-from django.http import FileResponse
+from django.http import FileResponse,Http404
 from datetime import date,datetime,timedelta
 import calendar
 from django.utils import timezone
@@ -376,7 +376,7 @@ def employee_time_entry_photo(request,company_id,entry_id):
   raise PermissionDenied("Seu perfil não pode consultar fotografias de marcações.")
  entry=get_object_or_404(TimeEntry.objects.select_related("employee"),pk=entry_id,company=membership.company)
  if not entry.photo:
-  raise get_object_or_404(TimeEntry.objects.none())
+  raise Http404("Fotografia não encontrada.")
  photo_file=entry.photo.open("rb")
  try:
   image=Image.open(photo_file)
