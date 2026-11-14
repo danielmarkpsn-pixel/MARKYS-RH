@@ -311,7 +311,15 @@ def employee_time_clock(request,company_id):
   if not employee_number:
    raise ValidationError({"employee_number":"Informe sua matrícula."})
   employee=get_object_or_404(Employee,company=membership.company,employee_number__iexact=employee_number,is_active=True)
-  return Response({"employee_name":employee.full_name,"employee_number":employee.employee_number})
+  now=timezone.now()
+  allowed=[]
+  for event_value,event_label in TimeEntry.EventType.choices:
+   try:
+    validate_time_entry_sequence(employee,now,event_value)
+    allowed.append({"value":event_value,"label":event_label})
+   except ValidationError:
+    pass
+  return Response({"employee_name":employee.full_name,"employee_number":employee.employee_number,"allowed_events":allowed})
  event_type=str(request.data.get("event_type","")).strip()
  photo=request.FILES.get("photo")
  if not employee_number:
