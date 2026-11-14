@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+import uuid
 class Company(models.Model):
  class Status(models.TextChoices):
   ACTIVE="active","Ativa"
@@ -110,6 +111,13 @@ class VacationPeriod(models.Model):
  def __str__(self): return f"{self.employee.full_name} - {self.acquisition_start} a {self.acquisition_end}"
 
 
+def time_entry_photo_upload_path(instance, filename):
+ extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else "jpg"
+ if extension not in {"jpg", "jpeg", "png", "webp"}:
+  extension = "jpg"
+ return f"time_entry_photos/{instance.company_id}/{instance.employee_id}/{uuid.uuid4().hex}.{extension}"
+
+
 class TimeEntry(models.Model):
  class EventType(models.TextChoices):
   CLOCK_IN="clock_in","Entrada"
@@ -120,6 +128,7 @@ class TimeEntry(models.Model):
  employee=models.ForeignKey(Employee,on_delete=models.PROTECT,related_name="time_entries")
  event_type=models.CharField(max_length=20,choices=EventType.choices)
  occurred_at=models.DateTimeField()
+ photo=models.FileField(upload_to=time_entry_photo_upload_path,null=True,blank=True)
  notes=models.CharField(max_length=240,blank=True)
  created_at=models.DateTimeField(auto_now_add=True)
  class Meta:
