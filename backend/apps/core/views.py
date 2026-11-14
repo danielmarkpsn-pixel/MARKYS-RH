@@ -297,7 +297,7 @@ class TimeEntryListCreateView(TenantListCreateView):
   write_audit_event(self.request,company,"time_entry.created","time_entry",f"Marcação de ponto lançada para {employee.full_name}.",employee,{"event_type":entry.event_type,"occurred_at":entry.occurred_at.isoformat()},entry.id)
 
 
-@api_view(["POST"])
+@api_view(["GET","POST"])
 @permission_classes([IsAuthenticated])
 @parser_classes([MultiPartParser,FormParser])
 @throttle_classes([ScopedRateThrottle])
@@ -306,7 +306,12 @@ def employee_time_clock(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
   raise PermissionDenied("Somente um terminal autorizado pela empresa pode registrar marcações.")
- employee_number=str(request.data.get("employee_number","")).strip()
+ employee_number=str(request.query_params.get("employee_number","") if request.method=="GET" else request.data.get("employee_number","")).strip()
+ if request.method=="GET":
+  if not employee_number:
+   raise ValidationError({"employee_number":"Informe sua matrícula."})
+  employee=get_object_or_404(Employee,company=membership.company,employee_number__iexact=employee_number,is_active=True)
+  return Response({"employee_name":employee.full_name,"employee_number":employee.employee_number})
  event_type=str(request.data.get("event_type","")).strip()
  photo=request.FILES.get("photo")
  if not employee_number:
