@@ -243,6 +243,35 @@ class TimeEntryTests(TestCase):
   response=self.client.post(self.url,self.payload(),format="json")
   self.assertEqual(response.status_code,201)
   self.assertEqual(response.data["employee_name"],"Colaborador Ponto")
+
+ def test_repeated_clock_in_is_rejected_until_previous_shift_is_closed(self):
+  first=self.client.post(self.url,self.payload(),format="json")
+  self.assertEqual(first.status_code,201)
+  repeated=self.client.post(self.url,self.payload(occurred_at="2026-11-06T08:05:00-04:00"),format="json")
+  self.assertEqual(repeated.status_code,400)
+  self.assertIn("jornada aberta",str(repeated.data).lower())
+
+ def test_break_end_requires_a_previous_break_start(self):
+  self.client.post(self.url,self.payload(),format="json")
+  response=self.client.post(self.url,self.payload(event_type="break_end",occurred_at="2026-11-06T12:00:00-04:00"),format="json")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("intervalo",str(response.data).lower())
+
+ def test_clock_out_requires_an_active_work_period(self):
+  response=self.client.post(self.url,self.payload(event_type="clock_out"),format="json")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("entrada",str(response.data).lower())
+
+ def test_valid_clock_sequence_is_accepted(self):
+  marks=[
+   ("clock_in","2026-11-06T08:00:00-04:00"),
+   ("break_start","2026-11-06T12:00:00-04:00"),
+   ("break_end","2026-11-06T13:00:00-04:00"),
+   ("clock_out","2026-11-06T17:00:00-04:00")
+  ]
+  for event,at in marks:
+   response=self.client.post(self.url,self.payload(event_type=event,occurred_at=at),format="json")
+   self.assertEqual(response.status_code,201,str(response.data))
  def test_cannot_register_employee_from_another_company(self):
   other=Company.objects.create(name="Empresa Externa",document="22333444000192")
   foreign=Employee.objects.create(company=other,employee_number="E-001",full_name="Pessoa Externa")
