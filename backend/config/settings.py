@@ -108,6 +108,9 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated"
     ],
+    "DEFAULT_THROTTLE_RATES": {
+        "time_clock": "30/minute",
+    },
 }
 
 # Document storage: local (development/test) or private S3-compatible storage.
