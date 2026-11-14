@@ -401,6 +401,7 @@ export default function App() {
     if (!token || !companyId) return;
     const previewWindow=window.open("about:blank","_blank");
     if (!previewWindow) { setError("Permita a abertura de nova aba para visualizar a fotografia."); return; }
+    previewWindow.opener=null;
     try {
       let access=getSavedSession()?.access || token.access;
       let response=await fetch(`${API}/api/companies/${companyId}/time-entries/${entryId}/photo/`,{headers:{Authorization:`Bearer ${access}`}});
