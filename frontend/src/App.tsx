@@ -672,9 +672,9 @@ export default function App() {
     event.preventDefault(); if(!token || !companyId) return;
     const form=new FormData(event.currentTarget); setLoading(true); setError("");
     try {
-      const response=await fetch(`${API}/api/companies/${companyId}/documents/`,{method:"POST",headers:{Authorization:`Bearer ${token.access}`},body:form});
+      const response=await uploadWithSession(`companies/${companyId}/documents/`,form,token);
       const data=await response.json().catch(()=>({}));
-      if(!response.ok) throw new Error(Object.values(data).flat().join(" ") || "Não foi possível enviar o documento.");
+      if(!response.ok) throw new Error(apiErrorMessage(data) || "Não foi possível enviar o documento.");
       setNotice("Documento enviado e vinculado ao colaborador."); setShowDocumentForm(false); await loadEmployeeDocuments();
     } catch(err) { setError(err instanceof Error ? err.message : "Falha ao enviar documento."); }
     finally { setLoading(false); }
