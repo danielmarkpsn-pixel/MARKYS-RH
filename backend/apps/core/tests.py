@@ -39,6 +39,8 @@ class EmployeeTenantAndLimitTests(TestCase):
   self.assertEqual(response.data["company"],self.company.id)
 
 class CompanyRegistrationTests(TestCase):
+ def setUp(self):
+  self.client=APIClient()
  def payload(self):
   return {
    "company_name":"Nova Empresa","document":"12.345.678/0001-95",
