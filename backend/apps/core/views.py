@@ -357,7 +357,7 @@ def employee_time_clock(request,company_id):
   write_audit_event(request,company,"time_entry.terminal_created","time_entry",f"Marcação com fotografia realizada para {employee.full_name}.",employee,{"event_type":entry.event_type,"occurred_at":entry.occurred_at.isoformat(),"photo_attached":True,"terminal":True},entry.id)
  return Response({"id":entry.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"event_type":entry.event_type,"event_label":entry.get_event_type_display(),"occurred_at":entry.occurred_at,"photo_attached":True,"message":"Marcação registrada com sucesso."},status=201)
 
-employee_time_clock.throttle_scope="time_clock"
+employee_time_clock.cls.throttle_scope="time_clock"
 
 
 @api_view(["GET","POST"])
