@@ -1121,6 +1121,11 @@ class SharedTimeClockTerminalTests(TestCase):
   self.assertIsNotNone(entry.photo)
   self.assertLess(abs((timezone.now()-entry.occurred_at).total_seconds()),10)
   self.assertTrue(response.data["photo_attached"])
+ def test_terminal_identifies_employee_and_returns_valid_next_events(self):
+  response=self.client.get(self.url,{"employee_number":"MAT-100"})
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.data["employee_name"],"Pessoa Terminal")
+  self.assertEqual(response.data["allowed_events"],[{"value":"clock_in","label":"Entrada"}])
  def test_terminal_requires_photo(self):
   response=self.client.post(self.url,{"employee_number":"MAT-100","event_type":"clock_in"},format="multipart")
   self.assertEqual(response.status_code,400)
