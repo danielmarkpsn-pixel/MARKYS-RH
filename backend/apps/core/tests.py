@@ -1096,3 +1096,41 @@ class EmployeeTrainingRequirementApiTests(TestCase):
   CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
   self.client.force_authenticate(manager)
   self.assertEqual(self.client.get(self.base+"training-compliance/").status_code,403)
+
+
+class SharedTimeClockTerminalTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Terminal",document="55666777000191")
+  self.user=User.objects.create_user(username="admin-terminal",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="MAT-100",full_name="Pessoa Terminal")
+  self.client=APIClient()
+  self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/time-clock/"
+ def photo(self):
+  return SimpleUploadedFile("selfie.jpg",b"\\xff\\xd8\\xff\\xe0"+b"test-image-content",content_type="image/jpeg")
+ def test_terminal_records_server_time_and_photo_by_employee_number(self):
+  response=self.client.post(self.url,{"employee_number":"mat-100","event_type":"clock_in","photo":self.photo()},format="multipart")
+  self.assertEqual(response.status_code,201,str(response.data))
+  entry=TimeEntry.objects.get(pk=response.data["id"])
+  self.assertEqual(entry.employee_id,self.employee.id)
+  self.assertIsNotNone(entry.photo)
+  self.assertLess(abs((timezone.now()-entry.occurred_at).total_seconds()),10)
+  self.assertTrue(response.data["photo_attached"])
+ def test_terminal_requires_photo(self):
+  response=self.client.post(self.url,{"employee_number":"MAT-100","event_type":"clock_in"},format="multipart")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("photo",response.data)
+ def test_terminal_does_not_find_employee_from_another_company(self):
+  other=Company.objects.create(name="Outra Empresa Terminal",document="55666777000192")
+  Employee.objects.create(company=other,employee_number="OUT-1",full_name="Pessoa Externa")
+  response=self.client.post(self.url,{"employee_number":"OUT-1","event_type":"clock_in","photo":self.photo()},format="multipart")
+  self.assertEqual(response.status_code,400)
+  self.assertEqual(TimeEntry.objects.count(),0)
+ def test_terminal_requires_company_hr_membership(self):
+  employee_user=User.objects.create_user(username="colaborador-terminal",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=employee_user,role="employee")
+  self.client.force_authenticate(employee_user)
+  response=self.client.post(self.url,{"employee_number":"MAT-100","event_type":"clock_in","photo":self.photo()},format="multipart")
+  self.assertEqual(response.status_code,403)
+  self.assertEqual(TimeEntry.objects.count(),0)
