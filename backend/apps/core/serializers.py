@@ -44,8 +44,13 @@ class EmployeeSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"department":"O departamento não pertence a esta empresa."})
   if work_schedule and work_schedule.company_id!=company_id:
    raise serializers.ValidationError({"work_schedule":"A escala não pertence a esta empresa."})
-  if work_schedule and work_schedule.schedule_type=="12x36" and not attrs.get("schedule_cycle_anchor",getattr(self.instance,"schedule_cycle_anchor",None)):
-   raise serializers.ValidationError({"schedule_cycle_anchor":"Informe a data de referência para a escala 12x36."})
+  if work_schedule and work_schedule.schedule_type=="12x36":
+   anchor=attrs.get("schedule_cycle_anchor",getattr(self.instance,"schedule_cycle_anchor",None))
+   hire_date=attrs.get("hire_date",getattr(self.instance,"hire_date",None))
+   if not anchor and hire_date:
+    attrs["schedule_cycle_anchor"]=hire_date
+   elif not anchor:
+    raise serializers.ValidationError({"hire_date":"Informe a data de admissão para iniciar automaticamente a escala 12x36."})
   return attrs
 
 class CompanyRegistrationSerializer(serializers.Serializer):
