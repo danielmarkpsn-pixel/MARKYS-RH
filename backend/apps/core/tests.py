@@ -1134,6 +1134,12 @@ class SharedTimeClockTerminalTests(TestCase):
   self.assertEqual(response.status_code,200)
   self.assertEqual(response.data["employee_name"],"Pessoa Terminal")
   self.assertEqual(response.data["allowed_events"],[{"value":"clock_in","label":"Entrada"}])
+ @override_settings(DEBUG=False,DOCUMENT_STORAGE_BACKEND="local")
+ def test_production_terminal_refuses_temporary_local_photo_storage(self):
+  response=self.client.post(self.url,{"employee_number":"MAT-100","event_type":"clock_in","photo":self.photo()},format="multipart")
+  self.assertEqual(response.status_code,503)
+  self.assertIn("armazenamento temporário",str(response.data).lower())
+  self.assertEqual(TimeEntry.objects.count(),0)
  def test_terminal_requires_photo(self):
   response=self.client.post(self.url,{"employee_number":"MAT-100","event_type":"clock_in"},format="multipart")
   self.assertEqual(response.status_code,400)
