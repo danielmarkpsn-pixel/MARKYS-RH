@@ -95,3 +95,33 @@
 .employee-table-wrap{overflow-x:hidden}.employee-table{width:100%;table-layout:fixed;white-space:normal}.employee-table th{padding:8px 7px;font-size:8px;letter-spacing:.35px}.employee-table td{padding:8px 7px;font-size:10px;overflow-wrap:anywhere}.employee-table th:nth-child(1){width:24%}.employee-table th:nth-child(2){width:10%}.employee-table th:nth-child(3){width:15%}.employee-table th:nth-child(4){width:18%}.employee-table th:nth-child(5){width:10%}.employee-table th:nth-child(6){width:23%}.employee-table .person-cell{gap:6px}.employee-table .person-cell .avatar{width:27px;height:27px;font-size:8px}.employee-table .person-cell small{font-size:8px;overflow-wrap:anywhere}.employee-table .row-actions{display:flex;flex-wrap:wrap;gap:4px}.employee-table .action-button{padding:5px 6px;font-size:9px;white-space:normal}
 @media(max-width:900px){.employee-table th,.employee-table td{padding:6px 4px}.employee-table .person-cell .avatar{display:none}.employee-table .row-actions{gap:3px}.employee-table .action-button{padding:4px 5px;font-size:8px}}
 @media(max-width:600px){.employee-table th{font-size:7px}.employee-table td{font-size:8px}.employee-table .person-cell small{display:none}.employee-table th:nth-child(4),.employee-table td:nth-child(4){display:none}.employee-table th:nth-child(1){width:30%}.employee-table th:nth-child(2){width:12%}.employee-table th:nth-child(3){width:18%}.employee-table th:nth-child(5){width:12%}.employee-table th:nth-child(6){width:28%}}
+
+
+/* Padrão compacto global: formulários e gestão de cadastros sem excesso de altura. */
+:root{font-size:13px}
+body{font-size:12px}
+h1,h2,h3{letter-spacing:-.25px}
+.panel{padding:16px}
+.panel-heading{gap:10px;margin-bottom:12px}
+.panel-heading h3{font-size:15px}
+.panel-heading p,.muted,.stat-foot{font-size:11px}
+.form-grid{gap:10px}
+.form-grid label,.modal label{gap:5px;margin:4px 0;font-size:10px;font-weight:600}
+.form-grid input,.form-grid select,.form-grid textarea,.modal input,.modal select,.modal textarea,
+input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:11px}
+.form-grid input,.form-grid select,.modal input,.modal select{height:34px;padding:0 9px;border-radius:6px}
+.form-grid textarea,.modal textarea,textarea{min-height:64px;padding:8px}
+.form-grid button,.panel button{font-size:10px}
+.table-wrap th{font-size:8px;padding:7px 6px}
+.table-wrap td{font-size:10px;padding:7px 6px}
+.stats-grid{gap:10px}
+.stat-card{padding:12px}
+.stat-card small{font-size:8px}
+.stat-card strong{font-size:22px}
+.notification-list{gap:7px}
+.notification-card{gap:10px;padding:10px;border-radius:8px}
+.notification-symbol{width:30px;height:30px;flex-basis:30px}
+.notification-title-row strong{font-size:11px}
+.notification-body p{font-size:10px;margin:3px 0}
+.notification-body small{font-size:9px}
+@media(max-width:760px){.panel{padding:12px}.form-grid{gap:8px}.stats-grid{gap:8px}}
