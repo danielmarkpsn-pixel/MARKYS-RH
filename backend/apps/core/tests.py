@@ -1,4 +1,6 @@
 from datetime import date,datetime,timedelta
+from io import BytesIO
+from PIL import Image
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -1108,7 +1110,9 @@ class SharedTimeClockTerminalTests(TestCase):
   self.client.force_authenticate(self.user)
   self.url=f"/api/companies/{self.company.id}/time-clock/"
  def photo(self):
-  return SimpleUploadedFile("selfie.jpg",b"\\xff\\xd8\\xff\\xe0"+b"test-image-content",content_type="image/jpeg")
+  buffer=BytesIO()
+  Image.new("RGB",(2,2),"white").save(buffer,format="JPEG")
+  return SimpleUploadedFile("selfie.jpg",buffer.getvalue(),content_type="image/jpeg")
  def test_terminal_records_server_time_and_photo_by_employee_number(self):
   response=self.client.post(self.url,{"employee_number":"mat-100","event_type":"clock_in","photo":self.photo()},format="multipart")
   self.assertEqual(response.status_code,201,str(response.data))
