@@ -2,7 +2,7 @@ from datetime import date,datetime,timedelta
 from io import BytesIO
 from PIL import Image
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase,override_settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.utils import timezone
@@ -1100,6 +1100,7 @@ class EmployeeTrainingRequirementApiTests(TestCase):
   self.assertEqual(self.client.get(self.base+"training-compliance/").status_code,403)
 
 
+@override_settings(DEBUG=True)
 class SharedTimeClockTerminalTests(TestCase):
  def setUp(self):
   self.company=Company.objects.create(name="Empresa Terminal",document="55666777000191")
