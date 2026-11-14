@@ -10,6 +10,8 @@ from rest_framework.decorators import api_view,permission_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.permissions import AllowAny,IsAuthenticated,IsAdminUser
 from rest_framework.response import Response
+from rest_framework.parsers import MultiPartParser,FormParser
+from rest_framework.throttling import ScopedRateThrottle
 from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
 from .services.hr_notifications import refresh_company_hr_notifications
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer,EmployeeTrainingSerializer,EmployeeTrainingRequirementSerializer
@@ -293,6 +295,56 @@ class TimeEntryListCreateView(TenantListCreateView):
    raise ValidationError({"date":"A frequência da data ou do turno já foi fechada. Não é permitido incluir novas marcações."})
   entry=serializer.save(company=company)
   write_audit_event(self.request,company,"time_entry.created","time_entry",f"Marcação de ponto lançada para {employee.full_name}.",employee,{"event_type":entry.event_type,"occurred_at":entry.occurred_at.isoformat()},entry.id)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@parser_classes([MultiPartParser,FormParser])
+@throttle_classes([ScopedRateThrottle])
+def employee_time_clock(request,company_id):
+ # O terminal usa a sessão autenticada da empresa; a matrícula identifica o colaborador.
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente um terminal autorizado pela empresa pode registrar marcações.")
+ employee_number=str(request.data.get("employee_number","")).strip()
+ event_type=str(request.data.get("event_type","")).strip()
+ photo=request.FILES.get("photo")
+ if not employee_number:
+  raise ValidationError({"employee_number":"Informe sua matrícula."})
+ if event_type not in TimeEntry.EventType.values:
+  raise ValidationError({"event_type":"Selecione um tipo de marcação válido."})
+ if not photo:
+  raise ValidationError({"photo":"Tire uma foto para concluir a marcação."})
+ if photo.size>5*1024*1024:
+  raise ValidationError({"photo":"A foto deve ter no máximo 5 MB."})
+ header=photo.read(16)
+ photo.seek(0)
+ valid_image=(header.startswith(b"\\xff\\xd8\\xff") or header.startswith(b"\\x89PNG\\r\\n\\x1a\\n") or (header[:4]==b"RIFF" and header[8:12]==b"WEBP"))
+ if not valid_image:
+  raise ValidationError({"photo":"Envie uma fotografia JPEG, PNG ou WebP válida."})
+ with transaction.atomic():
+  company=Company.objects.select_for_update().get(pk=membership.company_id,status=Company.Status.ACTIVE)
+  matches=Employee.objects.select_for_update().filter(company=company,employee_number__iexact=employee_number,is_active=True)
+  if matches.count()!=1:
+   raise ValidationError({"employee_number":"Não foi possível localizar um colaborador ativo com essa matrícula."})
+  employee=matches.get()
+  occurred_at=timezone.now()
+  validate_time_entry_sequence(employee,occurred_at,event_type)
+  local_entry=timezone.localtime(occurred_at)
+  entry_date=local_entry.date()
+  closed=AttendanceClosure.objects.filter(company=company,attendance_date=entry_date).exists()
+  previous_day=entry_date-timedelta(days=1)
+  previous_schedule=employee_schedule_for_day(employee,previous_day)
+  belongs_to_previous_shift=bool(previous_schedule and previous_schedule.end_time<=previous_schedule.start_time and local_entry.time()<=previous_schedule.end_time)
+  if belongs_to_previous_shift and AttendanceClosure.objects.filter(company=company,attendance_date=previous_day).exists():
+   closed=True
+  if closed:
+   raise ValidationError({"date":"A frequência da data ou do turno já foi fechada. Procure o RH."})
+  entry=TimeEntry.objects.create(company=company,employee=employee,event_type=event_type,occurred_at=occurred_at,photo=photo,notes="Marcação realizada no terminal compartilhado.")
+  write_audit_event(request,company,"time_entry.terminal_created","time_entry",f"Marcação com fotografia realizada para {employee.full_name}.",employee,{"event_type":entry.event_type,"occurred_at":entry.occurred_at.isoformat(),"photo_attached":True,"terminal":True},entry.id)
+ return Response({"id":entry.id,"employee_name":employee.full_name,"employee_number":employee.employee_number,"event_type":entry.event_type,"event_label":entry.get_event_type_display(),"occurred_at":entry.occurred_at,"photo_attached":True,"message":"Marcação registrada com sucesso."},status=201)
+
+employee_time_clock.throttle_scope="time_clock"
 
 
 @api_view(["GET","POST"])
