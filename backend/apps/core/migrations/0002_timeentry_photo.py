@@ -1,4 +1,5 @@
 from django.db import migrations, models
+import apps.core.models
 
 
 class Migration(migrations.Migration):
@@ -10,6 +11,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="timeentry",
             name="photo",
-            field=models.FileField(blank=True, null=True, upload_to="time_entry_photos/%Y/%m/"),
+            field=models.FileField(blank=True, null=True, upload_to=apps.core.models.time_entry_photo_upload_path),
         ),
     ]
