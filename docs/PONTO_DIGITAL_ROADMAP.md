@@ -91,3 +91,15 @@ A fotografia será evidência visual, não reconhecimento facial nem prova biom�
 ## Observação sobre publicação
 
 A Fase 1 foi gravada diretamente em `main`. A consulta anterior ao status do commit não retornou verificações nem execuções de workflow; isso não comprova aprovação dos testes ou publicação. Não foram alterados dados de empresas nem bancos de dados.
+
+### Configuração necessária do armazenamento privado no Render/Cloudflare R2
+
+Antes de liberar o POST do terminal em produção, configurar no ambiente do backend:
+
+- `DOCUMENT_STORAGE_BACKEND=s3`
+- `AWS_STORAGE_BUCKET_NAME`: nome de um bucket privado
+- `AWS_S3_ENDPOINT_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
+- `AWS_S3_REGION_NAME=auto`
+- `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`: credenciais de API com acesso somente ao bucket necessário
+
+Não habilitar acesso público ao bucket nem colocar credenciais no repositório ou no frontend. O backend gera URLs assinadas apenas quando aplicável; a consulta das fotos deste módulo passa pelo endpoint autenticado e auditado. Sem essa configuração, o endpoint de gravação em produção retorna HTTP 503 para evitar perda de evidências em disco efêmero do Render.
