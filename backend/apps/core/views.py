@@ -368,6 +368,35 @@ def employee_time_clock(request,company_id):
 employee_time_clock.cls.throttle_scope="time_clock"
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def employee_time_entry_photo(request,company_id,entry_id):
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Seu perfil não pode consultar fotografias de marcações.")
+ entry=get_object_or_404(TimeEntry.objects.select_related("employee"),pk=entry_id,company=membership.company)
+ if not entry.photo:
+  raise get_object_or_404(TimeEntry.objects.none())
+ photo_file=entry.photo.open("rb")
+ try:
+  image=Image.open(photo_file)
+  image_format=image.format
+  photo_file.seek(0)
+ except (UnidentifiedImageError,OSError):
+  photo_file.close()
+  raise ValidationError({"photo":"A fotografia vinculada a esta marcação não está disponível."})
+ content_type={"JPEG":"image/jpeg","PNG":"image/png","WEBP":"image/webp"}.get(image_format)
+ if not content_type:
+  photo_file.close()
+  raise ValidationError({"photo":"Formato de fotografia não permitido."})
+ write_audit_event(request,membership.company,"time_entry.photo_viewed","time_entry","Fotografia de marcação consultada pelo RH.",entry.employee,{"event_type":entry.event_type},entry.id)
+ response=FileResponse(photo_file,content_type=content_type)
+ response["Content-Disposition"]='inline; filename="comprovante-ponto"'
+ response["Cache-Control"]="private, no-store, max-age=0"
+ response["X-Content-Type-Options"]="nosniff"
+ return response
+
+
 @api_view(["GET","POST"])
 @permission_classes([IsAuthenticated])
 def attendance_daily_summary(request,company_id):
