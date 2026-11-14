@@ -32,7 +32,11 @@ A tela atual de “Ponto e frequência” é uma ferramenta administrativa. O la
 - Manter o isolamento por empresa e o bloqueio de novas marcações após fechamento.
 - Adicionar testes automatizados para sequências válidas e inválidas.
 
-## Fase 2 — terminal compartilhado com fotografia
+## Fase 2 — terminal compartilhado com fotografia (implementação inicial na main)
+
+Implementado no código nesta etapa: identificação por matrícula na sessão autenticada da empresa; retorno do nome e das opções de eventos compatíveis com a sequência; envio multipart com foto obrigatória; validação do arquivo por conteúdo/formato/dimensões; horário gerado no servidor; gravação associada à empresa e ao colaborador; limite de 30 requisições por minuto; consulta da foto apenas por endpoint autenticado do RH, com auditoria e cabeçalhos sem cache. A interface React ganhou a página “Terminal de ponto” e o botão “Ver foto” nas marcações do dia.
+
+Atenção: em produção, o endpoint recusa gravar fotos enquanto o armazenamento privado S3-compatível não estiver configurado. Para Render, deve ser configurado um bucket privado no Cloudflare R2 (ou S3 compatível), com as variáveis de ambiente documentadas em `backend/config/settings.py`. O terminal ainda depende de migração do banco, configuração do bucket e validação do build/testes antes da liberação.
 
 1. Criar modo terminal em tela própria, adaptável a computador, tablet e celular.
 2. Exigir autenticação da empresa/terminal antes de permitir marcações.
