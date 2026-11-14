@@ -340,7 +340,7 @@ export default function App() {
     const handleExpiredSession = () => {
       setToken(null); setCompanies([]); setEmployees([]); setDepartments([]); setUnits([]);
       setLeaveRecords([]); setTimeEntries([]); setAttendanceSummary(null); setMonthlyReport(null);
-      setCompanyId(null); setPage("Início"); localStorage.removeItem("markys-rh-kiosk"); setTerminalKioskMode(false); setError("Sua sessão expirou. Entre novamente.");
+      setCompanyId(null); setPage("Início"); localStorage.removeItem("markys-rh-kiosk"); setTerminalKioskMode(window.location.pathname === "/terminal-ponto"); setError("Sua sessão expirou. Entre novamente.");
     };
     window.addEventListener("markys-rh-session-expired", handleExpiredSession);
     return () => window.removeEventListener("markys-rh-session-expired", handleExpiredSession);
@@ -1088,7 +1088,7 @@ export default function App() {
     finally { setLoading(false); }
   }
 
-  function logout() { stopTerminalCamera(); localStorage.removeItem("markys-rh-session"); setToken(null); setCompanies([]); setEmployees([]); setDepartments([]); setUnits([]); setLeaveRecords([]); setTimeEntries([]); setAttendanceSummary(null); setMonthlyReport(null); setCompanyId(null); setPage("Início"); localStorage.removeItem("markys-rh-kiosk"); setTerminalKioskMode(false); setTerminalEmployee(null); setTerminalEmployeeNumber(""); setTerminalPhoto(null); setTerminalPhotoPreview(""); }
+  function logout() { stopTerminalCamera(); localStorage.removeItem("markys-rh-session"); setToken(null); setCompanies([]); setEmployees([]); setDepartments([]); setUnits([]); setLeaveRecords([]); setTimeEntries([]); setAttendanceSummary(null); setMonthlyReport(null); setCompanyId(null); setPage("Início"); localStorage.removeItem("markys-rh-kiosk"); setTerminalKioskMode(window.location.pathname === "/terminal-ponto"); setTerminalEmployee(null); setTerminalEmployeeNumber(""); setTerminalPhoto(null); setTerminalPhotoPreview(""); }
 
   if (!token) return <main className="auth-shell"><section className="auth-brand"><div className="brand-mark"><Users size={25}/></div><span className="eyebrow">GESTÃO INTELIGENTE DE PESSOAS</span><h1>Seu RH mais simples.<br/><em>Sua empresa mais forte.</em></h1><p>Uma plataforma completa para organizar pessoas, rotinas e decisões em um só lugar.</p><div className="auth-points"><span><ShieldCheck size={17}/> Dados protegidos por empresa</span><span><CheckCircle2 size={17}/> Plano Starter com até 100 colaboradores</span></div><small>MARKYS RH · Recursos Humanos</small></section><section className="auth-panel"><form className="auth-card" onSubmit={authenticate}><div className="mini-brand"><span className="brand-mark"><Users size={20}/></span><strong>MARKYS <b>RH</b></strong></div><span className="eyebrow">ACESSO RESTRITO</span><h2>Acesse sua conta</h2><p className="muted">Entre para acompanhar a gestão da sua equipe.</p>
       <label>E-mail<input name="email" type="email" required placeholder="voce@empresa.com"/></label><label>Senha<input name="password" type="password" required minLength={8} placeholder="Sua senha"/></label>
