@@ -177,12 +177,15 @@ class VacationPeriodSerializer(serializers.ModelSerializer):
 
 
 class TimeEntrySerializer(serializers.ModelSerializer):
+ has_photo=serializers.SerializerMethodField()
  employee_name=serializers.CharField(source="employee.full_name",read_only=True)
  employee_number=serializers.CharField(source="employee.employee_number",read_only=True)
  class Meta:
   model=TimeEntry
-  fields=["id","employee","employee_name","employee_number","event_type","occurred_at","notes","created_at"]
+  fields=["id","employee","employee_name","employee_number","event_type","occurred_at","notes","has_photo","created_at"]
   read_only_fields=["id","created_at"]
+ def get_has_photo(self,obj):
+  return bool(obj.photo)
  def validate(self,attrs):
   company_id=self.context.get("company_id")
   employee=attrs.get("employee",getattr(self.instance,"employee",None))
