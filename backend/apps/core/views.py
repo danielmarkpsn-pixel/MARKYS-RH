@@ -278,7 +278,9 @@ class TimeEntryListCreateView(TenantListCreateView):
    raise PermissionDenied("Seu perfil não pode lançar registros de ponto.")
   company=Company.objects.select_for_update().get(pk=membership.company_id)
   occurred_at=serializer.validated_data["occurred_at"]
-  employee=serializer.validated_data["employee"]
+  employee=Employee.objects.select_for_update().get(pk=serializer.validated_data["employee"].pk,company=company)
+  event_type=serializer.validated_data["event_type"]
+  validate_time_entry_sequence(employee,occurred_at,event_type)
   local_entry=timezone.localtime(occurred_at) if timezone.is_aware(occurred_at) else occurred_at
   entry_date=local_entry.date()
   closed=AttendanceClosure.objects.filter(company=company,attendance_date=entry_date).exists()
@@ -438,6 +440,48 @@ def employee_schedule_values(employee,day=None):
  if not schedule:
   return employee.work_start_time,employee.daily_work_minutes,employee.tolerance_minutes
  return schedule.start_time,schedule.daily_work_minutes,schedule.tolerance_minutes
+
+def validate_time_entry_sequence(employee,occurred_at,event_type):
+ local_entry=timezone.localtime(occurred_at) if timezone.is_aware(occurred_at) else occurred_at
+ schedule=employee_schedule_for_day(employee,local_entry.date())
+ shift_day=local_entry.date()
+ if schedule and schedule.end_time<=schedule.start_time and local_entry.time()<=schedule.end_time:
+  shift_day-=timedelta(days=1)
+ tz=timezone.get_current_timezone()
+ range_start=timezone.make_aware(datetime.combine(shift_day,datetime.min.time()),tz)
+ range_end=timezone.make_aware(datetime.combine(shift_day+timedelta(days=2),datetime.min.time()),tz)
+ existing=TimeEntry.objects.filter(employee=employee,occurred_at__gte=range_start,occurred_at__lt=range_end).order_by("occurred_at","id")
+ timeline=[]
+ for item in existing:
+  local_item=timezone.localtime(item.occurred_at) if timezone.is_aware(item.occurred_at) else item.occurred_at
+  item_day=local_item.date()
+  item_schedule=employee_schedule_for_day(employee,item_day)
+  if item_schedule and item_schedule.end_time<=item_schedule.start_time and local_item.time()<=item_schedule.end_time:
+   item_day-=timedelta(days=1)
+  if item_day==shift_day:
+   timeline.append((item.occurred_at,item.event_type))
+ if any(at==occurred_at for at,_ in timeline):
+  raise ValidationError({"occurred_at":"Já existe uma marcação neste mesmo instante para o colaborador."})
+ timeline.append((occurred_at,event_type))
+ timeline.sort(key=lambda item:item[0])
+ state="outside"
+ for _,kind in timeline:
+  if kind=="clock_in":
+   if state!="outside":
+    raise ValidationError({"event_type":"Já existe uma jornada aberta. Registre o intervalo ou a saída antes de uma nova entrada."})
+   state="working"
+  elif kind=="break_start":
+   if state!="working":
+    raise ValidationError({"event_type":"O início do intervalo só pode ocorrer após uma entrada e antes da saída."})
+   state="break"
+  elif kind=="break_end":
+   if state!="break":
+    raise ValidationError({"event_type":"O fim do intervalo precisa corresponder a um intervalo iniciado."})
+   state="working"
+  elif kind=="clock_out":
+   if state!="working":
+    raise ValidationError({"event_type":"A saída exige uma entrada ativa e não pode ocorrer durante o intervalo."})
+   state="outside"
 
 class TimeBankAdjustmentListCreateView(TenantListCreateView):
  model=TimeBankAdjustment
