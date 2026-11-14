@@ -1,5 +1,6 @@
 from django.db import connection,transaction,models
 import hashlib,json
+from PIL import Image,UnidentifiedImageError
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse
 from datetime import date,datetime,timedelta
@@ -330,11 +331,15 @@ def employee_time_clock(request,company_id):
   raise ValidationError({"photo":"Tire uma foto para concluir a marcação."})
  if photo.size>5*1024*1024:
   raise ValidationError({"photo":"A foto deve ter no máximo 5 MB."})
- header=photo.read(16)
- photo.seek(0)
- valid_image=(header.startswith(b"\\xff\\xd8\\xff") or header.startswith(b"\\x89PNG\\r\\n\\x1a\\n") or (header[:4]==b"RIFF" and header[8:12]==b"WEBP"))
- if not valid_image:
-  raise ValidationError({"photo":"Envie uma fotografia JPEG, PNG ou WebP válida."})
+ try:
+  photo.seek(0)
+  image=Image.open(photo)
+  if image.format not in ["JPEG","PNG","WEBP"] or image.width*image.height>25000000:
+   raise ValidationError({"photo":"A fotografia deve ser JPEG, PNG ou WebP com até 25 megapixels."})
+  image.verify()
+  photo.seek(0)
+ except (UnidentifiedImageError,OSError,ValueError):
+  raise ValidationError({"photo":"O arquivo enviado não é uma fotografia válida."})
  with transaction.atomic():
   company=Company.objects.select_for_update().get(pk=membership.company_id,status=Company.Status.ACTIVE)
   matches=Employee.objects.select_for_update().filter(company=company,employee_number__iexact=employee_number,is_active=True)
