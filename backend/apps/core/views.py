@@ -716,13 +716,21 @@ def sync_hr_notification(company,category,unique_key,title,message,target_date=N
  return HRNotification.objects.create(company=company,category=category,unique_key=unique_key,title=title,message=message,target_date=target_date,employee=employee)
 
 
-@api_view(["GET","POST"])
+@api_view(["GET","POST","DELETE"])
 @permission_classes([IsAuthenticated])
 def company_hr_notifications(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
   raise PermissionDenied("Somente RH, administradores e proprietários podem acessar as notificações.")
  company=membership.company
+ if request.method=="DELETE":
+  notification_id=request.query_params.get("id") or request.data.get("id")
+  if not notification_id:
+   raise ValidationError({"id":"Informe a notificação que deseja excluir."})
+  notification=get_object_or_404(HRNotification,company=company,pk=notification_id,is_active=True)
+  notification.is_active=False
+  notification.save(update_fields=["is_active","updated_at"])
+  return Response({"deleted":True})
  if request.method=="POST":
   notification_id=request.data.get("id")
   if request.data.get("mark_all"):
