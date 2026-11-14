@@ -367,20 +367,26 @@ def attendance_daily_summary(request,company_id):
 
 
 def record_employee_schedule(employee,user):
- effective_from=timezone.localdate()
  previous=EmployeeScheduleAssignment.objects.filter(employee=employee,effective_to__isnull=True).order_by("-effective_from").first()
+ # Primeira escala começa na admissão; alterações posteriores valem a partir da data atual.
+ effective_from=(employee.hire_date or timezone.localdate()) if previous is None else timezone.localdate()
+ cycle_anchor=employee.schedule_cycle_anchor
+ if employee.work_schedule and employee.work_schedule.schedule_type=="12x36" and not cycle_anchor:
+  cycle_anchor=employee.hire_date
+  employee.schedule_cycle_anchor=cycle_anchor
+  employee.save(update_fields=["schedule_cycle_anchor","updated_at"])
  if previous and previous.effective_from==effective_from:
   previous.schedule=employee.work_schedule
-  previous.cycle_anchor=employee.schedule_cycle_anchor
+  previous.cycle_anchor=cycle_anchor
   previous.assigned_by=user
   previous.save(update_fields=["schedule","cycle_anchor","assigned_by"])
   return previous
- if previous and previous.schedule_id==employee.work_schedule_id and previous.cycle_anchor==employee.schedule_cycle_anchor:
+ if previous and previous.schedule_id==employee.work_schedule_id and previous.cycle_anchor==cycle_anchor:
   return previous
  if previous:
   previous.effective_to=effective_from-timedelta(days=1)
   previous.save(update_fields=["effective_to"])
- return EmployeeScheduleAssignment.objects.create(employee=employee,schedule=employee.work_schedule,effective_from=effective_from,cycle_anchor=employee.schedule_cycle_anchor,assigned_by=user)
+ return EmployeeScheduleAssignment.objects.create(employee=employee,schedule=employee.work_schedule,effective_from=effective_from,cycle_anchor=cycle_anchor,assigned_by=user)
 
 
 class EmployeeScheduleHistoryView(generics.ListAPIView):
