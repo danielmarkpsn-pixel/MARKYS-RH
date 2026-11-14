@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import connection,transaction,models
 import hashlib,json
 from PIL import Image,UnidentifiedImageError
@@ -307,6 +308,8 @@ def employee_time_clock(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
   raise PermissionDenied("Somente um terminal autorizado pela empresa pode registrar marcações.")
+ if request.method=="POST" and not settings.DEBUG and settings.DOCUMENT_STORAGE_BACKEND!="s3":
+  return Response({"detail":"O armazenamento privado de fotografias ainda não está configurado. O terminal não pode registrar fotos em armazenamento temporário."},status=503)
  employee_number=str(request.query_params.get("employee_number","") if request.method=="GET" else request.data.get("employee_number","")).strip()
  if request.method=="GET":
   if not employee_number:
