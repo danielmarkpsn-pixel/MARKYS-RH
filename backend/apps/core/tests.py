@@ -1121,6 +1121,13 @@ class SharedTimeClockTerminalTests(TestCase):
   self.assertIsNotNone(entry.photo)
   self.assertLess(abs((timezone.now()-entry.occurred_at).total_seconds()),10)
   self.assertTrue(response.data["photo_attached"])
+ def test_photo_can_only_be_viewed_through_authenticated_company_endpoint(self):
+  response=self.client.post(self.url,{"employee_number":"MAT-100","event_type":"clock_in","photo":self.photo()},format="multipart")
+  self.assertEqual(response.status_code,201)
+  photo_response=self.client.get(f"/api/companies/{self.company.id}/time-entries/{response.data['id']}/photo/")
+  self.assertEqual(photo_response.status_code,200)
+  self.assertEqual(photo_response["Content-Type"],"image/jpeg")
+  self.assertIn("no-store",photo_response["Cache-Control"])
  def test_terminal_identifies_employee_and_returns_valid_next_events(self):
   response=self.client.get(self.url,{"employee_number":"MAT-100"})
   self.assertEqual(response.status_code,200)
