@@ -25,8 +25,8 @@ O endpoint de provisionamento agora exige uma conta administrativa da plataforma
 | Empresas e planos | Empresas, vínculos e plano Starter com limite de 100 colaboradores ativos por empresa. | Tela/fluxo administrativo de provisionamento de clientes ainda precisa ser disponibilizada ao administrador da plataforma. Faltam cobrança, assinatura, upgrade/downgrade e suspensão automatizada. |
 | Isolamento multiempresa | Consultas e gravações vinculadas à associação do usuário e à empresa; testes existentes para isolamento e limite. | Ampliar testes negativos para todos os endpoints, documentos, relatórios, notificações e operações de detalhe. |
 | Colaboradores | Cadastro, edição, inativação, vínculo com unidade/departamento/escala e limite de ativos por empresa. | Revisar campos cadastrais obrigatórios, histórico completo, importação em lote, exportação, paginação e permissões por perfil. Tabela compactada; validar em diferentes resoluções. |
-| Departamentos | Listagem, criação, renomeação e inativação (bloqueada se houver colaboradores ativos vinculados); nomes duplicados retornam erro 400. | Falta interface para editar/inativar; não há exclusão definitiva (por desenho, para preservar histórico). |
-| Unidades | Listagem, criação, renomeação e inativação (bloqueada se houver colaboradores ativos vinculados); nomes duplicados retornam erro 400. | Falta interface para editar/inativar; não há exclusão definitiva (por desenho, para preservar histórico). |
+| Departamentos | Listagem, criação, renomeação e inativação (bloqueada se houver colaboradores ativos vinculados); nomes duplicados retornam erro 400. | Interface para editar, inativar e reativar; não há exclusão definitiva (por desenho, para preservar histórico). |
+| Unidades | Listagem, criação, renomeação e inativação (bloqueada se houver colaboradores ativos vinculados); nomes duplicados retornam erro 400. | Interface para editar, inativar e reativar; não há exclusão definitiva (por desenho, para preservar histórico). |
 | Férias e afastamentos | Registros de férias/afastamentos, períodos aquisitivos configuráveis, saldo usado/reservado/disponível, prevenção de sobreposição e vínculo do gozo ao período. | Não foi encontrada validação de carência de 12 meses na aprovação, nem fluxo auditável de exceção fora da carência. Data final ainda é informada manualmente no cadastro do gozo. Implementar regra legal e aprovação excepcional com justificativa, responsável e data, após validação jurídica. |
 | Ponto e frequência | Lançamentos de eventos, resumo diário/mensal, fechamento, conferência e ajustes de banco de horas. | O lançamento é feito por usuário de RH; não existe ainda fluxo completo de autoatendimento do colaborador para bater ponto. Faltam política de marcação, trilha antifraude, tratamento de offline, dispositivos, geolocalização opcional e validação normativa do modelo adotado. |
 | Escalas e jornadas | Escala fixa, dias personalizados, 12x36 e histórico de atribuições. | Validar cálculos em virada de dia, feriados, jornadas parciais, alterações retroativas e exceções coletivas. |
@@ -71,13 +71,14 @@ Revisão estática; os testes novos foram escritos mas **não foram executados**
 - Colaboradores: filtros `search`, `active`, `department` e `unit` e exportação CSV.
 - Importação de colaboradores por CSV (até 500 linhas/1 MB; colunas Matrícula e Nome obrigatórias; aceita `;` ou `,`, UTF-8 ou Latin-1, datas dd/mm/aaaa): pré-visualização, validação linha a linha (CPF, duplicidades na planilha e no banco, departamento/unidade cadastrados, limite do plano) e gravação atômica.
 - Indicadores de RH na tela inicial (RH/admin/proprietário): admissões e desligamentos dos últimos 12 meses, turnover estimado (desligamentos ÷ headcount médio, com o headcount inicial estimado a partir de admissões e desligamentos), tempo médio de casa e ativos por departamento. Modelo de planilha para download na importação.
+- Importação cria departamentos/unidades ausentes (`create_missing`), listando-os na confirmação; nomes de cadastros inativos são recusados com mensagem clara. Tela de edição, inativação e reativação de departamentos e unidades.
 - Correção: matrícula duplicada retornava erro 500; agora retorna 400 com mensagem.
 - Documentos: conferência da assinatura do arquivo (PDF/JPG/PNG).
 
 ### Ainda pendente (próximas prioridades de mercado)
 
-1. Interface para editar/inativar departamentos e unidades.
-2. Criação automática de departamentos/unidades na importação.
+1. Cadastro de funções/cargos e vínculo de gestor por departamento.
+2. Exclusão lógica de colaboradores e histórico de movimentações (transferência de departamento).
 3. Regras de férias da CLT (carência, fracionamento) após validação jurídica.
 4. Cobrança/assinatura, recuperação de senha, MFA e cobertura de auditoria completa.
 5. Armazenamento persistente (R2/S3) em produção e canal externo de notificações (e-mail).

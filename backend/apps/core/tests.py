@@ -11,7 +11,6 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from .models import Company,CompanyMembership,Department,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement,TimeBankAdjustment,CompanyUnit
 from . import validators,indicators,importers
-from django.utils import timezone
 
 User=get_user_model()
 
@@ -1586,3 +1585,42 @@ class HrIndicatorsAndTemplateTests(TestCase):
   self.assertIsNone(error)
   self.assertEqual(rows[0]["data"]["full_name"],"Maria da Silva")
   self.assertEqual(rows[0]["errors"],{})
+
+
+class EmployeeImportCreateMissingTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Cria Catálogo",document="12121212000112",active_employee_limit=10)
+  self.hr=User.objects.create_user(username="rh-cria-catalogo",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  self.client=APIClient(); self.client.force_authenticate(self.hr)
+  self.url=f"/api/companies/{self.company.id}/employees/import/"
+ def send(self,text,**flags):
+  payload={"file":SimpleUploadedFile("c.csv",text.encode("utf-8"),content_type="text/csv")}
+  payload.update({key:"true" for key,value in flags.items() if value})
+  return self.client.post(self.url,payload,format="multipart")
+ TEXT="Matrícula;Nome;Departamento;Unidade\n1;Ana;Jurídico;Matriz\n2;Bruno;jurídico;\n"
+ def test_missing_catalog_is_an_error_by_default(self):
+  response=self.send(self.TEXT)
+  self.assertEqual(response.data["invalid"],2)
+  self.assertEqual(Department.objects.filter(company=self.company).count(),0)
+ def test_preview_lists_what_would_be_created_without_saving(self):
+  response=self.send(self.TEXT,create_missing=True)
+  self.assertEqual(response.data["invalid"],0)
+  self.assertEqual(response.data["to_create"],{"departments":["Jurídico"],"units":["Matriz"]})
+  self.assertEqual(Department.objects.filter(company=self.company).count(),0)
+ def test_confirm_creates_catalog_once_and_links_employees(self):
+  response=self.send(self.TEXT,create_missing=True,confirm=True)
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(Department.objects.filter(company=self.company).count(),1)
+  self.assertEqual(CompanyUnit.objects.filter(company=self.company).count(),1)
+  ana=Employee.objects.get(company=self.company,employee_number="1")
+  bruno=Employee.objects.get(company=self.company,employee_number="2")
+  self.assertEqual(ana.department_id,bruno.department_id)
+  self.assertEqual(ana.unit.name,"Matriz")
+  self.assertIsNone(bruno.unit)
+ def test_inactive_catalog_name_is_reported_instead_of_server_error(self):
+  Department.objects.create(company=self.company,name="Jurídico",is_active=False)
+  response=self.send(self.TEXT,create_missing=True,confirm=True)
+  self.assertEqual(response.status_code,400)
+  self.assertIn("inativo",response.data["errors"][0]["errors"]["department"])
+  self.assertEqual(Employee.objects.filter(company=self.company).count(),0)

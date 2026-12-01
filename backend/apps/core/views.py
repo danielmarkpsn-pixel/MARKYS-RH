@@ -278,20 +278,27 @@ def employee_import_csv(request,company_id):
  upload=request.FILES.get("file")
  if not upload: raise ValidationError({"file":"Envie a planilha CSV."})
  confirm=str(request.data.get("confirm","")).lower()=="true"
+ create_missing=str(request.data.get("create_missing","")).lower()=="true"
  rows,file_error=read_employee_rows(upload.read())
  if file_error: raise ValidationError({"file":file_error})
  departments={item.name.lower():item.id for item in Department.objects.filter(company=membership.company,is_active=True)}
  units={item.name.lower():item.id for item in CompanyUnit.objects.filter(company=membership.company,is_active=True)}
+ inactive_names={"department":{item.name.lower() for item in Department.objects.filter(company=membership.company,is_active=False)},"unit":{item.name.lower() for item in CompanyUnit.objects.filter(company=membership.company,is_active=False)}}
+ pending_names={"department":{},"unit":{}}
  seen_numbers={};seen_cpfs={}
  report=[];valid_rows=[]
  for row in rows:
-  data=dict(row["data"]);errors=dict(row["errors"])
+  data=dict(row["data"]);errors=dict(row["errors"]);extra={}
   for field,catalog,label in (("department",departments,"Departamento"),("unit",units,"Unidade")):
    name=data.pop(field,None)
    if name:
     found=catalog.get(name.lower())
-    if found is None: errors[field]=f"{label} não cadastrado(a): {name}."
-    else: data[field]=found
+    if found is not None: data[field]=found
+    elif name.lower() in inactive_names[field]: errors[field]=f"{label} inativo(a): {name}. Reative-o(a) antes de importar."
+    elif create_missing:
+     pending_names[field].setdefault(name.lower(),name)
+     extra[field]=name.lower()
+    else: errors[field]=f"{label} não cadastrado(a): {name}."
   number=data.get("employee_number","").strip()
   if number:
    if number in seen_numbers: errors["employee_number"]=f"Matrícula repetida na planilha (linha {seen_numbers[number]})."
@@ -304,12 +311,12 @@ def employee_import_csv(request,company_id):
   if not serializer.is_valid():
    for field,messages in serializer.errors.items(): errors.setdefault(field,str(messages[0]) if isinstance(messages,list) else str(messages))
   if errors: report.append({"line":row["line"],"errors":errors})
-  else: valid_rows.append(serializer)
+  else: valid_rows.append((serializer,extra))
  active_count=Employee.objects.filter(company=membership.company,is_active=True).count()
  limit_error=None
  if active_count+len(rows)>membership.company.active_employee_limit:
   limit_error=f"O plano {membership.company.plan_code.upper()} permite até {membership.company.active_employee_limit} colaboradores ativos; a importação levaria a {active_count+len(rows)}."
- summary={"total":len(rows),"valid":len(valid_rows),"invalid":len(report),"errors":report,"limit_error":limit_error,"confirmed":False,"created":0}
+ summary={"total":len(rows),"valid":len(valid_rows),"invalid":len(report),"errors":report,"limit_error":limit_error,"confirmed":False,"created":0,"to_create":{"departments":sorted(pending_names["department"].values()),"units":sorted(pending_names["unit"].values())}}
  if not confirm: return Response(summary)
  if report or limit_error: return Response(summary,status=400)
  with transaction.atomic():
@@ -317,8 +324,12 @@ def employee_import_csv(request,company_id):
   if Employee.objects.filter(company=company,is_active=True).count()+len(valid_rows)>company.active_employee_limit:
    summary["limit_error"]="O limite do plano foi atingido durante a importação."
    return Response(summary,status=400)
-  for serializer in valid_rows:
-   employee=serializer.save(company=company)
+  created_catalog={"department":{},"unit":{}}
+  for field,model in (("department",Department),("unit",CompanyUnit)):
+   for key,name in pending_names[field].items():
+    created_catalog[field][key]=model.objects.create(company=company,name=name)
+  for serializer,extra in valid_rows:
+   employee=serializer.save(company=company,**{field:created_catalog[field][key] for field,key in extra.items()})
    record_employee_schedule(employee,request.user)
   write_audit_event(request,company,"employee.imported","employee",f"{len(valid_rows)} colaboradores importados por planilha CSV.",metadata={"count":len(valid_rows)})
  summary.update({"confirmed":True,"created":len(valid_rows)})
