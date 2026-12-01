@@ -3,17 +3,21 @@ from django.db import connection,transaction,models
 import hashlib,json
 from PIL import Image,UnidentifiedImageError
 from django.shortcuts import get_object_or_404
-from django.http import FileResponse,Http404
+from django.http import FileResponse,Http404,HttpResponse
+import csv
 from datetime import date,datetime,timedelta
 import calendar
 from django.utils import timezone
 from rest_framework import generics
 from rest_framework.decorators import api_view,permission_classes,parser_classes,throttle_classes
 from rest_framework.exceptions import PermissionDenied,ValidationError
-from rest_framework.permissions import AllowAny,IsAuthenticated,IsAdminUser
+from rest_framework.permissions import AllowAny,IsAdminUser
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser,FormParser
 from rest_framework.throttling import ScopedRateThrottle
+from rest_framework_simplejwt.views import TokenObtainPairView
+from .permissions import CompanyStaffAccess
+from .validators import csv_safe,format_cpf
 from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
 from .services.hr_notifications import refresh_company_hr_notifications
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer,EmployeeTrainingSerializer,EmployeeTrainingRequirementSerializer
@@ -37,6 +41,12 @@ def health(request):
   logging.getLogger(__name__).exception("Health database check failed: %s", type(exc).__name__)
   return Response({"status":"degraded","database":"unavailable"},status=503)
 
+class ThrottledTokenObtainPairView(TokenObtainPairView):
+ """Login JWT com limite de tentativas por origem (proteção contra força bruta)."""
+ throttle_classes=[ScopedRateThrottle]
+ throttle_scope="login"
+
+
 class CompanyRegistrationView(generics.CreateAPIView):
  serializer_class=CompanyRegistrationSerializer
  # Somente administradores da plataforma podem provisionar novas empresas.
@@ -52,14 +62,18 @@ class CompanyRegistrationView(generics.CreateAPIView):
 
 class MyCompaniesView(generics.ListAPIView):
  serializer_class=MembershipSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_queryset(self):
   return CompanyMembership.objects.filter(user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE).select_related("company")
 
 class TenantListCreateView(generics.ListCreateAPIView):
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  model=None
  serializer_class=None
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_queryset(self):
@@ -70,22 +84,90 @@ class TenantListCreateView(generics.ListCreateAPIView):
    raise PermissionDenied("Seu perfil não pode realizar este cadastro.")
   serializer.save(company=membership.company)
 
+ACTIVE_EMPLOYEE_COUNT=models.Count("employees",filter=models.Q(employees__is_active=True),distinct=True)
+
+
 class CompanyUnitListCreateView(TenantListCreateView):
  model=CompanyUnit
  serializer_class=CompanyUnitSerializer
+ def get_queryset(self):
+  return super().get_queryset().annotate(active_employee_total=ACTIVE_EMPLOYEE_COUNT).order_by("name")
 
 class DepartmentListCreateView(TenantListCreateView):
  model=Department
  serializer_class=DepartmentSerializer
+ def get_queryset(self):
+  return super().get_queryset().annotate(active_employee_total=ACTIVE_EMPLOYEE_COUNT).order_by("name")
+
+
+class TenantCatalogDetailView(generics.RetrieveUpdateAPIView):
+ """Consulta e edição (inclusive inativação) de unidades e departamentos da empresa."""
+ permission_classes=[CompanyStaffAccess]
+ http_method_names=["get","patch","head","options"]
+ model=None
+ entity_label=""
+ entity_singular=""
+ audit_prefix=""
+ def get_queryset(self):
+  return self.model.objects.filter(company_id=self.kwargs["company_id"],company__memberships__user=self.request.user,company__memberships__is_active=True,company__status=Company.Status.ACTIVE).annotate(active_employee_total=ACTIVE_EMPLOYEE_COUNT).distinct()
+ def get_serializer_context(self):
+  context=super().get_serializer_context()
+  context["company_id"]=self.kwargs["company_id"]
+  return context
+ @transaction.atomic
+ def perform_update(self,serializer):
+  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
+  if membership.role not in ["owner","admin","hr"]:
+   raise PermissionDenied(f"Seu perfil não pode alterar {self.entity_label}.")
+  item=serializer.save()
+  write_audit_event(self.request,membership.company,f"{self.audit_prefix}.updated",self.audit_prefix,f"Cadastro de {self.entity_singular} {item.name} atualizado.",metadata={"is_active":item.is_active},entity_id=item.id)
+
+class CompanyUnitDetailView(TenantCatalogDetailView):
+ model=CompanyUnit
+ serializer_class=CompanyUnitSerializer
+ entity_label="unidades"
+ entity_singular="unidade"
+ audit_prefix="unit"
+
+class DepartmentDetailView(TenantCatalogDetailView):
+ model=Department
+ serializer_class=DepartmentSerializer
+ entity_label="departamentos"
+ entity_singular="departamento"
+ audit_prefix="department"
+
+def can_view_personal_data(user,company_id):
+ """Somente proprietário, administrador e RH visualizam dados pessoais completos (ex.: CPF)."""
+ return CompanyMembership.objects.filter(company_id=company_id,user=user,is_active=True,role__in=["owner","admin","hr"]).exists()
+
+
+def apply_employee_filters(queryset,params):
+ """Filtros opcionais de colaboradores: search, active (true/false), department e unit."""
+ search=(params.get("search") or "").strip()
+ if search:
+  queryset=queryset.filter(models.Q(full_name__icontains=search)|models.Q(employee_number__icontains=search)|models.Q(email__icontains=search)|models.Q(job_title__icontains=search))
+ active=(params.get("active") or "").strip().lower()
+ if active in ("true","false"):
+  queryset=queryset.filter(is_active=(active=="true"))
+ elif active:
+  raise ValidationError({"active":"Use true ou false."})
+ for key in ("department","unit"):
+  raw=(params.get(key) or "").strip()
+  if raw:
+   try: queryset=queryset.filter(**{f"{key}_id":int(raw)})
+   except ValueError: raise ValidationError({key:"Informe o identificador numérico."})
+ return queryset
+
 
 class EmployeeListCreateView(TenantListCreateView):
  model=Employee
  serializer_class=EmployeeSerializer
  def get_queryset(self):
-  return super().get_queryset().select_related("unit","department")
+  return apply_employee_filters(super().get_queryset().select_related("unit","department"),self.request.query_params)
  def get_serializer_context(self):
   context=super().get_serializer_context()
   context["company_id"]=self.kwargs["company_id"]
+  context["can_view_cpf"]=can_view_personal_data(self.request.user,self.kwargs["company_id"])
   return context
  @transaction.atomic
  def perform_create(self,serializer):
@@ -118,7 +200,7 @@ class EmployeeListCreateView(TenantListCreateView):
 
 class EmployeeDetailView(generics.RetrieveUpdateAPIView):
  serializer_class=EmployeeSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_queryset(self):
   return Employee.objects.filter(
    company_id=self.kwargs["company_id"],
@@ -129,6 +211,7 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
  def get_serializer_context(self):
   context=super().get_serializer_context()
   context["company_id"]=self.kwargs["company_id"]
+  context["can_view_cpf"]=can_view_personal_data(self.request.user,self.kwargs["company_id"])
   return context
  def perform_update(self,serializer):
   membership=get_object_or_404(
@@ -154,6 +237,30 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
    write_audit_event(self.request,company,"employee.updated","employee",f"Cadastro de {updated.full_name} atualizado.",updated,{"employee_number":updated.employee_number},updated.id)
 
 
+@api_view(["GET"])
+@permission_classes([CompanyStaffAccess])
+def employee_export_csv(request,company_id):
+ """Exporta colaboradores em CSV (separador ponto e vírgula, UTF-8 com BOM, aberto direto no Excel)."""
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem exportar colaboradores.")
+ queryset=apply_employee_filters(Employee.objects.filter(company=membership.company).select_related("unit","department").order_by("full_name"),request.query_params)
+ today=timezone.localdate()
+ response=HttpResponse(content_type="text/csv; charset=utf-8")
+ response["Content-Disposition"]=f'attachment; filename="colaboradores-{membership.company_id}-{today:%Y%m%d}.csv"'
+ response["Cache-Control"]="private, no-store, max-age=0"
+ response["X-Content-Type-Options"]="nosniff"
+ response.write("\ufeff")
+ writer=csv.writer(response,delimiter=";")
+ writer.writerow(["Matrícula","Nome","CPF","E-mail","Cargo","Departamento","Unidade","Admissão","Nascimento","Jornada semanal (h)","Situação"])
+ count=0
+ for employee in queryset:
+  writer.writerow([csv_safe(employee.employee_number),csv_safe(employee.full_name),csv_safe(format_cpf(employee.cpf) if employee.cpf else ""),csv_safe(employee.email),csv_safe(employee.job_title),csv_safe(employee.department.name if employee.department else ""),csv_safe(employee.unit.name if employee.unit else ""),employee.hire_date.strftime("%d/%m/%Y") if employee.hire_date else "",employee.birth_date.strftime("%d/%m/%Y") if employee.birth_date else "",str(employee.weekly_hours).replace(".",","),"Ativo" if employee.is_active else "Inativo"])
+  count+=1
+ write_audit_event(request,membership.company,"employee.exported","employee",f"Lista de colaboradores exportada em CSV ({count} registros).",metadata={"count":count,"filters":{key:value for key,value in request.query_params.items() if key in ("search","active","department","unit")}})
+ return response
+
+
 class LeaveRecordListCreateView(TenantListCreateView):
  model=LeaveRecord
  serializer_class=LeaveRecordSerializer
@@ -174,7 +281,7 @@ class LeaveRecordListCreateView(TenantListCreateView):
 
 class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
  serializer_class=LeaveRecordSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_queryset(self):
   return LeaveRecord.objects.filter(
    company_id=self.kwargs["company_id"],
@@ -201,7 +308,7 @@ class LeaveRecordDetailView(generics.RetrieveUpdateAPIView):
 
 class EmployeeLeaveHistoryView(generics.ListAPIView):
  serializer_class=LeaveRecordSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_queryset(self):
   return LeaveRecord.objects.filter(
    company_id=self.kwargs["company_id"],
@@ -235,7 +342,7 @@ class VacationPeriodListCreateView(TenantListCreateView):
 
 class VacationPeriodDetailView(generics.RetrieveUpdateAPIView):
  serializer_class=VacationPeriodSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_queryset(self):
   return VacationPeriod.objects.filter(
    company_id=self.kwargs["company_id"],
@@ -300,7 +407,7 @@ class TimeEntryListCreateView(TenantListCreateView):
 
 
 @api_view(["GET","POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 @parser_classes([MultiPartParser,FormParser])
 @throttle_classes([ScopedRateThrottle])
 def employee_time_clock(request,company_id):
@@ -376,7 +483,7 @@ employee_time_clock.cls.throttle_scope="time_clock"
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def employee_time_entry_photo(request,company_id,entry_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
@@ -405,7 +512,7 @@ def employee_time_entry_photo(request,company_id,entry_id):
 
 
 @api_view(["GET","POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def attendance_daily_summary(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if request.method=="POST":
@@ -502,7 +609,7 @@ def record_employee_schedule(employee,user):
 
 class EmployeeScheduleHistoryView(generics.ListAPIView):
  serializer_class=EmployeeScheduleAssignmentSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_queryset(self):
   return EmployeeScheduleAssignment.objects.filter(employee_id=self.kwargs["employee_id"],employee__company_id=self.kwargs["company_id"],employee__company__memberships__user=self.request.user,employee__company__memberships__is_active=True,employee__company__status=Company.Status.ACTIVE).select_related("schedule","assigned_by").distinct()
 
@@ -617,7 +724,7 @@ class TimeBankAdjustmentListCreateView(TenantListCreateView):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def employee_attendance_monthly_detail(request,company_id,employee_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  employee=get_object_or_404(Employee.objects.filter(company=membership.company).select_related("work_schedule"),pk=employee_id)
@@ -723,7 +830,7 @@ def employee_attendance_monthly_detail(request,company_id,employee_id):
  return Response({"month":month_start.strftime("%Y-%m"),"employee":{"id":employee.id,"name":employee.full_name,"employee_number":employee.employee_number},"totals":totals,"days":days,"calculation_note":"A apuração considera apenas dias com marcações completas. Dias sem marcação não são presumidos como falta; marcações de turnos noturnos são vinculadas à data de início do turno."})
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def attendance_monthly_summary(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  raw_month=request.query_params.get("month")
@@ -812,7 +919,7 @@ def attendance_monthly_summary(request,company_id):
 
 
 @api_view(["GET","POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def employee_attendance_monthly_review(request,company_id,employee_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  employee=get_object_or_404(Employee,pk=employee_id,company=membership.company)
@@ -841,7 +948,7 @@ def employee_attendance_monthly_review(request,company_id,employee_id):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def company_audit_events(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
@@ -876,7 +983,7 @@ def sync_hr_notification(company,category,unique_key,title,message,target_date=N
 
 
 @api_view(["GET","POST","DELETE"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def company_hr_notifications(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
@@ -911,7 +1018,7 @@ def company_hr_notifications(request,company_id):
 
 class EmployeeDocumentListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeDocumentSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_queryset(self):
@@ -935,7 +1042,7 @@ class EmployeeDocumentListCreateView(generics.ListCreateAPIView):
 
 class EmployeeDocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
  serializer_class=EmployeeDocumentSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  http_method_names=["get","patch","delete","head","options"]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
@@ -956,7 +1063,7 @@ class EmployeeDocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
   instance.delete()
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def employee_document_download(request,company_id,document_id):
  membership=get_object_or_404(CompanyMembership,company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
@@ -972,7 +1079,7 @@ def employee_document_download(request,company_id,document_id):
 
 class EmployeeAdmissionListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeAdmissionSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_queryset(self):
@@ -991,7 +1098,7 @@ class EmployeeAdmissionListCreateView(generics.ListCreateAPIView):
 
 class EmployeeAdmissionDetailView(generics.RetrieveUpdateAPIView):
  serializer_class=EmployeeAdmissionSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  http_method_names=["get","patch","head","options"]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
@@ -1010,7 +1117,7 @@ class EmployeeAdmissionDetailView(generics.RetrieveUpdateAPIView):
   admission.save(update_fields=["status","updated_at"])
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def finalize_employee_admission(request,company_id,admission_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem concluir admissões.")
@@ -1031,7 +1138,9 @@ def finalize_employee_admission(request,company_id,admission_id):
    raise ValidationError({"employee_number":"Já existe colaborador com esta matrícula."})
   if Employee.objects.filter(company=company,is_active=True).count()>=company.active_employee_limit:
    raise ValidationError({"limit":f"O plano {company.plan_code.upper()} permite até {company.active_employee_limit} colaboradores ativos."})
-  employee=Employee.objects.create(company=company,employee_number=admission.employee_number,full_name=admission.full_name,email=admission.email,job_title=admission.job_title,department=admission.department,unit=admission.unit,birth_date=admission.birth_date,hire_date=admission.planned_hire_date,weekly_hours=admission.weekly_hours,is_active=True)
+  if admission.cpf and Employee.objects.filter(company=company,cpf=admission.cpf).exists():
+   raise ValidationError({"cpf":"Já existe colaborador com este CPF nesta empresa."})
+  employee=Employee.objects.create(company=company,employee_number=admission.employee_number,full_name=admission.full_name,cpf=admission.cpf,email=admission.email,job_title=admission.job_title,department=admission.department,unit=admission.unit,birth_date=admission.birth_date,hire_date=admission.planned_hire_date,weekly_hours=admission.weekly_hours,is_active=True)
   record_employee_schedule(employee,request.user)
   admission.employee=employee
   admission.status=EmployeeAdmission.Status.COMPLETED
@@ -1044,7 +1153,7 @@ def finalize_employee_admission(request,company_id,admission_id):
 
 class EmployeeAdmissionDocumentListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeDocumentSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_admission(self):
@@ -1071,7 +1180,7 @@ class EmployeeAdmissionDocumentListCreateView(generics.ListCreateAPIView):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def employee_admission_history(request,company_id,admission_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
@@ -1083,7 +1192,7 @@ def employee_admission_history(request,company_id,admission_id):
 
 class EmployeeSeparationListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeSeparationSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_queryset(self):
@@ -1103,7 +1212,7 @@ class EmployeeSeparationListCreateView(generics.ListCreateAPIView):
 
 class EmployeeSeparationDetailView(generics.RetrieveUpdateAPIView):
  serializer_class=EmployeeSeparationSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  http_method_names=["get","patch","head","options"]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
@@ -1126,7 +1235,7 @@ class EmployeeSeparationDetailView(generics.RetrieveUpdateAPIView):
    write_audit_event(self.request,item.company,"separation.homologation_checklist_updated","employee_separation","Conferências de homologação atualizadas.",item.employee,{"homologation_checklist":item.homologation_checklist},item.id)
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def approve_employee_separation(request,company_id,separation_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem homologar desligamentos.")
@@ -1147,7 +1256,7 @@ def approve_employee_separation(request,company_id,separation_id):
  return Response({"approved":True,"approved_at":item.approved_at,"message":"Homologação aprovada. O processo está liberado para conclusão."})
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def complete_employee_separation(request,company_id,separation_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem concluir desligamentos.")
@@ -1166,7 +1275,7 @@ def complete_employee_separation(request,company_id,separation_id):
  return Response({"completed":True,"employee_id":employee.id,"message":"Desligamento concluído. O colaborador foi inativado e seu histórico foi preservado."})
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def employee_separation_history(request,company_id,separation_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]: raise PermissionDenied("Somente RH, administradores e proprietários podem consultar o histórico.")
@@ -1193,7 +1302,7 @@ def separation_signature_hash(item,documents):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def sign_employee_separation(request,company_id,separation_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
@@ -1215,7 +1324,7 @@ def sign_employee_separation(request,company_id,separation_id):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def employee_separation_final_report(request,company_id,separation_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:
@@ -1242,7 +1351,7 @@ def employee_separation_final_report(request,company_id,separation_id):
 
 class EmployeeSeparationDocumentListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeDocumentSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_separation(self):
@@ -1266,7 +1375,7 @@ class EmployeeSeparationDocumentListCreateView(generics.ListCreateAPIView):
 
 class EmployeeTrainingListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeTrainingSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_queryset(self):
@@ -1291,7 +1400,7 @@ class EmployeeTrainingListCreateView(generics.ListCreateAPIView):
 
 class EmployeeTrainingDetailView(generics.RetrieveUpdateDestroyAPIView):
  serializer_class=EmployeeTrainingSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_queryset(self):
@@ -1313,7 +1422,7 @@ class EmployeeTrainingDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 class EmployeeTrainingDocumentListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeDocumentSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_training(self):
@@ -1345,7 +1454,7 @@ def add_months_to_date(value,months):
 
 class EmployeeTrainingRequirementListCreateView(generics.ListCreateAPIView):
  serializer_class=EmployeeTrainingRequirementSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_queryset(self):
@@ -1365,7 +1474,7 @@ class EmployeeTrainingRequirementListCreateView(generics.ListCreateAPIView):
 
 class EmployeeTrainingRequirementDetailView(generics.RetrieveUpdateDestroyAPIView):
  serializer_class=EmployeeTrainingRequirementSerializer
- permission_classes=[IsAuthenticated]
+ permission_classes=[CompanyStaffAccess]
  def get_membership(self):
   return get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=self.kwargs["company_id"],user=self.request.user,is_active=True,company__status=Company.Status.ACTIVE)
  def get_queryset(self):
@@ -1384,7 +1493,7 @@ class EmployeeTrainingRequirementDetailView(generics.RetrieveUpdateDestroyAPIVie
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CompanyStaffAccess])
 def employee_training_compliance_matrix(request,company_id):
  membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
  if membership.role not in ["owner","admin","hr"]:

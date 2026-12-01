@@ -2,12 +2,15 @@ from datetime import date,datetime,timedelta
 from io import BytesIO
 from PIL import Image
 from django.contrib.auth import get_user_model
-from django.test import TestCase,override_settings
+from django.conf import settings
+from django.core.cache import cache
+from django.test import SimpleTestCase,TestCase,override_settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import Company,CompanyMembership,Department,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
+from .models import Company,CompanyMembership,Department,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement,TimeBankAdjustment,CompanyUnit
+from . import validators
 
 User=get_user_model()
 
@@ -1159,3 +1162,283 @@ class SharedTimeClockTerminalTests(TestCase):
   response=self.client.post(self.url,{"employee_number":"MAT-100","event_type":"clock_in","photo":self.photo()},format="multipart")
   self.assertEqual(response.status_code,403)
   self.assertEqual(TimeEntry.objects.count(),0)
+
+
+class BrazilianDocumentValidatorTests(SimpleTestCase):
+ def test_cpf_validation(self):
+  self.assertTrue(validators.is_valid_cpf("529.982.247-25"))
+  self.assertTrue(validators.is_valid_cpf("11144477735"))
+  self.assertFalse(validators.is_valid_cpf("529.982.247-24"))
+  self.assertFalse(validators.is_valid_cpf("111.111.111-11"))
+  self.assertFalse(validators.is_valid_cpf("123"))
+ def test_cnpj_validation(self):
+  self.assertTrue(validators.is_valid_cnpj("12.345.678/0001-95"))
+  self.assertTrue(validators.is_valid_cnpj("11.222.333/0001-81"))
+  self.assertFalse(validators.is_valid_cnpj("12.345.678/0001-96"))
+  self.assertFalse(validators.is_valid_cnpj("00.000.000/0000-00"))
+ def test_cpf_mask_and_format(self):
+  self.assertEqual(validators.mask_cpf("529.982.247-25"),"***.982.247-**")
+  self.assertEqual(validators.format_cpf("52998224725"),"529.982.247-25")
+  self.assertEqual(validators.mask_cpf(""),"")
+ def test_csv_safe_neutralizes_formulas(self):
+  for dangerous in ["=1+1","+SUM(A1)","-2+3","@cmd","\tvalor"]:
+   self.assertTrue(validators.csv_safe(dangerous).startswith("'"),dangerous)
+  self.assertEqual(validators.csv_safe("Maria"),"Maria")
+  self.assertEqual(validators.csv_safe(None),"")
+
+
+class ModelRepresentationTests(TestCase):
+ def test_time_bank_adjustment_str_does_not_raise(self):
+  company=Company.objects.create(name="Empresa Str",document="10101010000101")
+  user=User.objects.create_user(username="rh-str",password="SenhaForte!2026")
+  employee=Employee.objects.create(company=company,employee_number="STR-1",full_name="Pessoa Str")
+  item=TimeBankAdjustment.objects.create(company=company,employee=employee,adjustment_date=date(2026,11,1),minutes=30,reason="Teste",created_by=user)
+  self.assertIn("30 min",str(item))
+
+
+class CompanyDocumentValidationTests(TestCase):
+ def test_registration_rejects_cnpj_with_invalid_check_digits(self):
+  admin=User.objects.create_superuser(username="plat-admin-doc",email="plat-doc@example.com",password="SenhaForte!2026")
+  client=APIClient(); client.force_authenticate(admin)
+  payload={"company_name":"Empresa CNPJ Inválido","document":"12.345.678/0001-96","owner_name":"Responsável","email":"cnpj-invalido@example.com","password":"UmaSenhaMuitoForte!2026","password_confirm":"UmaSenhaMuitoForte!2026"}
+  response=client.post("/api/auth/register-company/",payload,format="json")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("document",response.data)
+  self.assertFalse(Company.objects.filter(name="Empresa CNPJ Inválido").exists())
+
+
+class EmployeeCpfTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa CPF",document="20202020000102")
+  self.hr=User.objects.create_user(username="rh-cpf",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  self.client=APIClient(); self.client.force_authenticate(self.hr)
+  self.url=f"/api/companies/{self.company.id}/employees/"
+ def payload(self,number,**extra):
+  data={"employee_number":str(number),"full_name":f"Colaborador {number}","birth_date":"1990-01-01","hire_date":"2026-01-01","weekly_hours":"40.00"}
+  data.update(extra); return data
+ def test_hr_registers_cpf_normalized_and_sees_full_value(self):
+  response=self.client.post(self.url,self.payload(1,cpf="529.982.247-25"),format="json")
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data["cpf"],"52998224725")
+  self.assertEqual(Employee.objects.get(pk=response.data["id"]).cpf,"52998224725")
+ def test_invalid_cpf_is_rejected(self):
+  response=self.client.post(self.url,self.payload(2,cpf="529.982.247-24"),format="json")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("cpf",response.data)
+ def test_duplicate_cpf_is_blocked_inside_company_but_allowed_in_another(self):
+  self.assertEqual(self.client.post(self.url,self.payload(3,cpf="52998224725"),format="json").status_code,201)
+  duplicate=self.client.post(self.url,self.payload(4,cpf="529.982.247-25"),format="json")
+  self.assertEqual(duplicate.status_code,400)
+  self.assertIn("cpf",duplicate.data)
+  other=Company.objects.create(name="Outra Empresa CPF",document="20202020000103")
+  other_hr=User.objects.create_user(username="rh-cpf-outro",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=other,user=other_hr,role="hr")
+  other_client=APIClient(); other_client.force_authenticate(other_hr)
+  allowed=other_client.post(f"/api/companies/{other.id}/employees/",self.payload(3,cpf="52998224725"),format="json")
+  self.assertEqual(allowed.status_code,201,allowed.data)
+ def test_employees_without_cpf_are_still_accepted(self):
+  response=self.client.post(self.url,self.payload(5),format="json")
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(response.data["cpf"],"")
+ def test_manager_receives_masked_cpf(self):
+  Employee.objects.create(company=self.company,employee_number="M-1",full_name="Pessoa Mascarada",cpf="52998224725")
+  manager=User.objects.create_user(username="gestor-cpf",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  response=self.client.get(self.url)
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.data[0]["cpf"],"***.982.247-**")
+ def test_hr_can_update_cpf_on_detail(self):
+  employee=Employee.objects.create(company=self.company,employee_number="U-1",full_name="Pessoa Atualiza")
+  response=self.client.patch(f"{self.url}{employee.id}/",{"cpf":"111.444.777-35"},format="json")
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(response.data["cpf"],"11144477735")
+ def test_admission_cpf_is_validated_and_carried_to_employee(self):
+  admissions=f"/api/companies/{self.company.id}/admissions/"
+  base={"full_name":"Admitida","employee_number":"ADM-CPF-1","job_title":"Analista","planned_hire_date":"2026-11-10","weekly_hours":"40.00","required_documents":[]}
+  invalid=self.client.post(admissions,dict(base,cpf="111.111.111-11"),format="json")
+  self.assertEqual(invalid.status_code,400)
+  self.assertIn("cpf",invalid.data)
+  created=self.client.post(admissions,dict(base,cpf="529.982.247-25"),format="json")
+  self.assertEqual(created.status_code,201,created.data)
+  done=self.client.post(f"{admissions}{created.data['id']}/finalize/",{},format="json")
+  self.assertEqual(done.status_code,201,done.data)
+  self.assertEqual(Employee.objects.get(pk=done.data["employee_id"]).cpf,"52998224725")
+
+
+class EmployeeFilterAndExportTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Exporta",document="30303030000103")
+  self.hr=User.objects.create_user(username="rh-export",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  self.department=Department.objects.create(company=self.company,name="Financeiro")
+  self.ana=Employee.objects.create(company=self.company,employee_number="E-1",full_name="Ana Souza",job_title="Analista",department=self.department,cpf="52998224725",hire_date=date(2025,3,10))
+  self.bruno=Employee.objects.create(company=self.company,employee_number="E-2",full_name="Bruno Lima",job_title="Auxiliar",is_active=False)
+  self.client=APIClient(); self.client.force_authenticate(self.hr)
+  self.url=f"/api/companies/{self.company.id}/employees/"
+ def test_search_and_active_filters(self):
+  self.assertEqual([item["full_name"] for item in self.client.get(self.url,{"search":"ana"}).data],["Ana Souza"])
+  self.assertEqual([item["full_name"] for item in self.client.get(self.url,{"active":"false"}).data],["Bruno Lima"])
+  self.assertEqual(len(self.client.get(self.url,{"active":"true"}).data),1)
+  self.assertEqual([item["full_name"] for item in self.client.get(self.url,{"department":self.department.id}).data],["Ana Souza"])
+ def test_invalid_filter_values_return_400(self):
+  self.assertEqual(self.client.get(self.url,{"active":"talvez"}).status_code,400)
+  self.assertEqual(self.client.get(self.url,{"department":"abc"}).status_code,400)
+ def test_csv_export_content_headers_and_audit(self):
+  response=self.client.get(f"{self.url}export/")
+  self.assertEqual(response.status_code,200)
+  self.assertTrue(response["Content-Type"].startswith("text/csv"))
+  self.assertIn("attachment",response["Content-Disposition"])
+  text=response.content.decode("utf-8")
+  self.assertTrue(text.startswith("\ufeff"))
+  self.assertIn("Matrícula;Nome;CPF",text)
+  self.assertIn("Ana Souza",text)
+  self.assertIn("529.982.247-25",text)
+  self.assertIn("10/03/2025",text)
+  self.assertTrue(AuditEvent.objects.filter(company=self.company,action="employee.exported").exists())
+ def test_csv_export_respects_filters(self):
+  text=self.client.get(f"{self.url}export/",{"active":"false"}).content.decode("utf-8")
+  self.assertIn("Bruno Lima",text)
+  self.assertNotIn("Ana Souza",text)
+ def test_csv_export_neutralizes_spreadsheet_formulas(self):
+  Employee.objects.create(company=self.company,employee_number="E-3",full_name="=HYPERLINK(\"http://x\")",job_title="@SUM(A1)")
+  text=self.client.get(f"{self.url}export/").content.decode("utf-8")
+  self.assertIn("'=HYPERLINK",text)
+  self.assertIn("'@SUM(A1)",text)
+  self.assertNotIn(";=HYPERLINK",text)
+ def test_csv_export_is_restricted_and_company_scoped(self):
+  manager=User.objects.create_user(username="gestor-export",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(f"{self.url}export/").status_code,403)
+  other=Company.objects.create(name="Outra Empresa Export",document="30303030000104")
+  outsider=User.objects.create_user(username="rh-export-outro",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=other,user=outsider,role="hr")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.get(f"{self.url}export/").status_code,404)
+
+
+class DepartmentAndUnitCrudTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Catálogo",document="40404040000104")
+  self.hr=User.objects.create_user(username="rh-catalogo",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  self.client=APIClient(); self.client.force_authenticate(self.hr)
+  self.departments=f"/api/companies/{self.company.id}/departments/"
+  self.units=f"/api/companies/{self.company.id}/units/"
+ def test_duplicate_names_return_400_instead_of_server_error(self):
+  self.assertEqual(self.client.post(self.departments,{"name":"Financeiro"},format="json").status_code,201)
+  duplicate=self.client.post(self.departments,{"name":"financeiro"},format="json")
+  self.assertEqual(duplicate.status_code,400)
+  self.assertIn("name",duplicate.data)
+  self.assertEqual(self.client.post(self.units,{"name":"Matriz"},format="json").status_code,201)
+  self.assertEqual(self.client.post(self.units,{"name":"MATRIZ"},format="json").status_code,400)
+ def test_department_can_be_renamed_and_audited(self):
+  created=self.client.post(self.departments,{"name":"Compras"},format="json")
+  response=self.client.patch(f"{self.departments}{created.data['id']}/",{"name":"Suprimentos"},format="json")
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(response.data["name"],"Suprimentos")
+  self.assertTrue(AuditEvent.objects.filter(company=self.company,action="department.updated").exists())
+ def test_rename_to_same_name_is_not_flagged_as_duplicate(self):
+  created=self.client.post(self.departments,{"name":"Jurídico"},format="json")
+  response=self.client.patch(f"{self.departments}{created.data['id']}/",{"name":"Jurídico","is_active":True},format="json")
+  self.assertEqual(response.status_code,200,response.data)
+ def test_department_with_active_employees_cannot_be_inactivated(self):
+  department=Department.objects.create(company=self.company,name="Operações")
+  employee=Employee.objects.create(company=self.company,employee_number="C-1",full_name="Pessoa Ops",department=department)
+  listed=self.client.get(self.departments)
+  self.assertEqual(listed.data[0]["employee_count"],1)
+  blocked=self.client.patch(f"{self.departments}{department.id}/",{"is_active":False},format="json")
+  self.assertEqual(blocked.status_code,400)
+  self.assertIn("is_active",blocked.data)
+  employee.is_active=False; employee.save(update_fields=["is_active"])
+  allowed=self.client.patch(f"{self.departments}{department.id}/",{"is_active":False},format="json")
+  self.assertEqual(allowed.status_code,200,allowed.data)
+  department.refresh_from_db()
+  self.assertFalse(department.is_active)
+ def test_unit_with_active_employees_cannot_be_inactivated(self):
+  unit=CompanyUnit.objects.create(company=self.company,name="Filial Norte")
+  Employee.objects.create(company=self.company,employee_number="C-2",full_name="Pessoa Filial",unit=unit)
+  blocked=self.client.patch(f"{self.units}{unit.id}/",{"is_active":False},format="json")
+  self.assertEqual(blocked.status_code,400)
+ def test_catalog_detail_is_role_and_company_scoped(self):
+  department=Department.objects.create(company=self.company,name="Marketing")
+  manager=User.objects.create_user(username="gestor-catalogo",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.patch(f"{self.departments}{department.id}/",{"name":"Outro"},format="json").status_code,403)
+  other=Company.objects.create(name="Outra Empresa Catálogo",document="40404040000105")
+  outsider=User.objects.create_user(username="rh-catalogo-outro",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=other,user=outsider,role="hr")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.patch(f"{self.departments}{department.id}/",{"name":"Invasão"},format="json").status_code,404)
+  department.refresh_from_db()
+  self.assertEqual(department.name,"Marketing")
+
+
+class PlainEmployeeRoleAccessTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Perfis",document="50505050000105")
+  self.hr=User.objects.create_user(username="rh-perfis",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  self.worker=User.objects.create_user(username="colaborador-perfis",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.worker,role="employee")
+  Employee.objects.create(company=self.company,employee_number="P-1",full_name="Colega Sensível")
+ def test_plain_employee_cannot_read_company_data(self):
+  client=APIClient(); client.force_authenticate(self.worker)
+  base=f"/api/companies/{self.company.id}"
+  for path in ["/employees/","/leaves/","/vacation-periods/","/time-entries/","/departments/","/units/","/work-schedules/","/attendance/monthly-summary/","/documents/","/notifications/"]:
+   self.assertEqual(client.get(base+path).status_code,403,path)
+ def test_plain_employee_can_still_list_own_memberships(self):
+  client=APIClient(); client.force_authenticate(self.worker)
+  response=client.get("/api/me/companies/")
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(len(response.data),1)
+ def test_hr_access_is_unchanged(self):
+  client=APIClient(); client.force_authenticate(self.hr)
+  self.assertEqual(client.get(f"/api/companies/{self.company.id}/employees/").status_code,200)
+ def test_user_without_membership_still_gets_404(self):
+  stranger=User.objects.create_user(username="estranho-perfis",password="SenhaForte!2026")
+  client=APIClient(); client.force_authenticate(stranger)
+  self.assertEqual(client.get(f"/api/companies/{self.company.id}/employees/").status_code,404)
+
+
+class LoginThrottleTests(TestCase):
+ def setUp(self):
+  cache.clear()
+  User.objects.create_user(username="login-teste@example.com",email="login-teste@example.com",password="SenhaForte!2026")
+ def tearDown(self):
+  cache.clear()
+ def test_repeated_failed_logins_are_throttled(self):
+  limit=int(settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["login"].split("/")[0])
+  client=APIClient()
+  for _ in range(limit):
+   response=client.post("/api/auth/token/",{"username":"login-teste@example.com","password":"errada"},format="json")
+   self.assertEqual(response.status_code,401)
+  blocked=client.post("/api/auth/token/",{"username":"login-teste@example.com","password":"SenhaForte!2026"},format="json")
+  self.assertEqual(blocked.status_code,429)
+
+
+class DocumentSignatureTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Assinatura",document="60606060000106")
+  self.user=User.objects.create_user(username="rh-assinatura",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.user,role="hr")
+  self.employee=Employee.objects.create(company=self.company,employee_number="S-1",full_name="Pessoa Assinatura")
+  self.client=APIClient(); self.client.force_authenticate(self.user)
+  self.url=f"/api/companies/{self.company.id}/documents/"
+ def upload(self,content,name="documento.pdf",content_type="application/pdf"):
+  return self.client.post(self.url,{"employee":self.employee.id,"title":"Documento","file":SimpleUploadedFile(name,content,content_type=content_type)},format="multipart")
+ def test_file_with_mismatched_content_is_rejected(self):
+  response=self.upload(b"<html><script>alert(1)</script></html>")
+  self.assertEqual(response.status_code,400)
+  self.assertIn("file",response.data)
+  self.assertEqual(EmployeeDocument.objects.filter(company=self.company).count(),0)
+ def test_valid_pdf_jpeg_and_png_signatures_are_accepted(self):
+  self.assertEqual(self.upload(b"%PDF-1.7 conteudo").status_code,201)
+  self.assertEqual(self.upload(b"\xff\xd8\xff\xe0 jpeg",name="foto.jpg",content_type="image/jpeg").status_code,201)
+  self.assertEqual(self.upload(b"\x89PNG\r\n\x1a\n png",name="imagem.png",content_type="image/png").status_code,201)
+ def test_png_declared_as_pdf_is_rejected(self):
+  self.assertEqual(self.upload(b"\x89PNG\r\n\x1a\n png").status_code,400)
+

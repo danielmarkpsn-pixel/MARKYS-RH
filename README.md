@@ -66,6 +66,10 @@ O frontend usa a variável `VITE_API_URL` como endereço-base da API. Nos builds
 | GET/POST | `/api/companies/{id}/units/` | Consultar/cadastrar unidades |
 | GET/POST | `/api/companies/{id}/departments/` | Consultar/cadastrar departamentos |
 | GET | `/api/health/` | Verificar aplicação e conexão com banco |
+| GET | `/api/companies/{id}/employees/?search=&active=&department=&unit=` | Listar colaboradores com filtros opcionais |
+| GET | `/api/companies/{id}/employees/export/` | Exportar colaboradores em CSV (RH/administrador/proprietário; registrada na auditoria) |
+| GET/PATCH | `/api/companies/{id}/departments/{pk}/` | Consultar, renomear ou inativar departamento |
+| GET/PATCH | `/api/companies/{id}/units/{pk}/` | Consultar, renomear ou inativar unidade |
 
 O limite é aplicado a colaboradores ativos e também é verificado quando um cadastro inativo é reativado. A contagem e a criação são protegidas por transação e bloqueio da empresa no PostgreSQL.
 
@@ -93,7 +97,12 @@ O plano gratuito do Render pode suspender o serviço após inatividade. A hosped
 ## Segurança e privacidade
 
 - Isolamento de dados por empresa validado no servidor.
-- Controle de acesso por usuário e perfil.
+- Controle de acesso por usuário e perfil. O perfil básico `employee` não acessa listas e relatórios da empresa (afastamentos, ponto, dados dos colegas).
+- CPF do colaborador validado pelos dígitos verificadores, único por empresa e exibido mascarado (`***.456.789-**`) para perfis fora de RH/administrador/proprietário (LGPD). CPF/CNPJ de empresas também é validado no provisionamento.
+- Limite de tentativas no login (`LOGIN_THROTTLE_RATE`, padrão 10/minuto). Em produção, informe `DJANGO_NUM_PROXIES` (ex.: `1` no Render) para que o IP real do cliente seja usado.
+- A aplicação não inicia com `DJANGO_DEBUG=false` sem `DJANGO_SECRET_KEY`.
+- Uploads de documentos conferem a assinatura real do arquivo (PDF/JPG/PNG), não apenas o tipo informado pelo cliente.
+- Exportações CSV neutralizam fórmulas de planilha (`=`, `+`, `-`, `@`) para evitar injeção de fórmulas.
 - Senhas armazenadas com hash seguro pelo Django.
 - Nunca versionar credenciais, chaves, arquivos `.env` ou dados reais de colaboradores.
 - Antes de produção, configurar HTTPS, segredo forte, política de backup, logs/auditoria, limitação de tentativas e controles LGPD.

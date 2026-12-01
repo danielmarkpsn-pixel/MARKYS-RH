@@ -3,6 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
+from .validators import only_digits,is_valid_cpf,is_valid_cpf_or_cnpj,mask_cpf
 from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeTraining,EmployeeTrainingRequirement
 
 User=get_user_model()
@@ -13,17 +14,52 @@ class MembershipSerializer(serializers.ModelSerializer):
   model=CompanyMembership
   fields=["id","company","company_name","role","is_active"]
 
+def validate_unique_name_in_company(serializer,model,value,label):
+ """Impede nomes duplicados (sem diferenciar maiúsculas) dentro da mesma empresa, evitando erro 500 no banco."""
+ value=value.strip()
+ company_id=serializer.context.get("company_id")
+ if company_id is not None:
+  duplicates=model.objects.filter(company_id=company_id,name__iexact=value)
+  if serializer.instance: duplicates=duplicates.exclude(pk=serializer.instance.pk)
+  if duplicates.exists():
+   raise serializers.ValidationError(f"Já existe {label} com este nome.")
+ return value
+
 class CompanyUnitSerializer(serializers.ModelSerializer):
+ employee_count=serializers.SerializerMethodField()
  class Meta:
   model=CompanyUnit
-  fields=["id","name","code","is_active"]
-  read_only_fields=["id"]
+  fields=["id","name","code","is_active","employee_count"]
+  read_only_fields=["id","employee_count"]
+ def get_employee_count(self,obj):
+  annotated=getattr(obj,"active_employee_total",None)
+  return annotated if annotated is not None else obj.employees.filter(is_active=True).count()
+ def validate_name(self,value):
+  return validate_unique_name_in_company(self,CompanyUnit,value,"uma unidade")
+ def validate(self,attrs):
+  if self.instance and attrs.get("is_active") is False and self.instance.is_active:
+   active=self.instance.employees.filter(is_active=True).count()
+   if active:
+    raise serializers.ValidationError({"is_active":f"Não é possível inativar a unidade: há {active} colaborador(es) ativo(s) vinculado(s). Transfira-os antes."})
+  return attrs
 
 class DepartmentSerializer(serializers.ModelSerializer):
+ employee_count=serializers.SerializerMethodField()
  class Meta:
   model=Department
-  fields=["id","name","is_active"]
-  read_only_fields=["id"]
+  fields=["id","name","is_active","employee_count"]
+  read_only_fields=["id","employee_count"]
+ def get_employee_count(self,obj):
+  annotated=getattr(obj,"active_employee_total",None)
+  return annotated if annotated is not None else obj.employees.filter(is_active=True).count()
+ def validate_name(self,value):
+  return validate_unique_name_in_company(self,Department,value,"um departamento")
+ def validate(self,attrs):
+  if self.instance and attrs.get("is_active") is False and self.instance.is_active:
+   active=self.instance.employees.filter(is_active=True).count()
+   if active:
+    raise serializers.ValidationError({"is_active":f"Não é possível inativar o departamento: há {active} colaborador(es) ativo(s) vinculado(s). Transfira-os antes."})
+  return attrs
 
 class EmployeeSerializer(serializers.ModelSerializer):
  company=serializers.IntegerField(source="company_id",read_only=True)
@@ -31,8 +67,14 @@ class EmployeeSerializer(serializers.ModelSerializer):
  department_name=serializers.CharField(source="department.name",read_only=True)
  class Meta:
   model=Employee
-  fields=["id","company","unit","unit_name","department","department_name","employee_number","full_name","email","job_title","birth_date","hire_date","weekly_hours","work_start_time","daily_work_minutes","tolerance_minutes","work_schedule","schedule_cycle_anchor","is_active","created_at","updated_at"]
+  fields=["id","company","unit","unit_name","department","department_name","employee_number","full_name","cpf","email","job_title","birth_date","hire_date","weekly_hours","work_start_time","daily_work_minutes","tolerance_minutes","work_schedule","schedule_cycle_anchor","is_active","created_at","updated_at"]
   read_only_fields=["id","company","created_at","updated_at"]
+ def to_representation(self,instance):
+  data=super().to_representation(instance)
+  # LGPD: o CPF completo só é exibido a perfis de RH; os demais recebem o valor mascarado.
+  if not self.context.get("can_view_cpf",False):
+   data["cpf"]=mask_cpf(data.get("cpf"))
+  return data
  def validate(self,attrs):
   company_id=self.context.get("company_id")
   unit=attrs.get("unit",getattr(self.instance,"unit",None))
@@ -44,6 +86,16 @@ class EmployeeSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"department":"O departamento não pertence a esta empresa."})
   if work_schedule and work_schedule.company_id!=company_id:
    raise serializers.ValidationError({"work_schedule":"A escala não pertence a esta empresa."})
+  cpf=attrs.get("cpf")
+  if cpf:
+   digits=only_digits(cpf)
+   if not is_valid_cpf(digits):
+    raise serializers.ValidationError({"cpf":"Informe um CPF válido."})
+   duplicates=Employee.objects.filter(company_id=company_id,cpf=digits)
+   if self.instance: duplicates=duplicates.exclude(pk=self.instance.pk)
+   if duplicates.exists():
+    raise serializers.ValidationError({"cpf":"Já existe colaborador com este CPF nesta empresa."})
+   attrs["cpf"]=digits
   if work_schedule and work_schedule.schedule_type=="12x36":
    anchor=attrs.get("schedule_cycle_anchor",getattr(self.instance,"schedule_cycle_anchor",None))
    hire_date=attrs.get("hire_date",getattr(self.instance,"hire_date",None))
@@ -64,6 +116,8 @@ class CompanyRegistrationSerializer(serializers.Serializer):
   normalized="".join(c for c in value if c.isdigit())
   if len(normalized) not in (11,14):
    raise serializers.ValidationError("Informe CPF ou CNPJ com 11 ou 14 dígitos.")
+  if not is_valid_cpf_or_cnpj(normalized):
+   raise serializers.ValidationError("CPF ou CNPJ inválido. Confira os dígitos informados.")
   if Company.objects.filter(document=normalized).exists():
    raise serializers.ValidationError("Já existe empresa com este documento.")
   return normalized
@@ -219,6 +273,8 @@ class WorkScheduleSerializer(serializers.ModelSerializer):
   model=WorkSchedule
   fields=["id","name","schedule_type","start_time","end_time","break_minutes","daily_work_minutes","tolerance_minutes","weekdays","cycle_work_days","cycle_rest_days","is_active","created_at","updated_at"]
   read_only_fields=["id","created_at","updated_at"]
+ def validate_name(self,value):
+  return validate_unique_name_in_company(self,WorkSchedule,value,"uma escala")
  def validate(self,attrs):
   schedule_type=attrs.get("schedule_type",getattr(self.instance,"schedule_type","fixed"))
   weekdays=attrs.get("weekdays",getattr(self.instance,"weekdays",[]))
@@ -302,6 +358,12 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
    allowed={"application/pdf","image/jpeg","image/png"}
    if upload.content_type not in allowed:
     raise serializers.ValidationError({"file":"Formato não permitido. Envie PDF, JPG ou PNG."})
+   signatures={"application/pdf":(b"%PDF-",),"image/jpeg":(b"\xff\xd8\xff",),"image/png":(b"\x89PNG\r\n\x1a\n",)}
+   upload.seek(0)
+   head=upload.read(8)
+   upload.seek(0)
+   if not head.startswith(signatures[upload.content_type]):
+    raise serializers.ValidationError({"file":"O conteúdo do arquivo não corresponde ao formato informado. Envie um PDF, JPG ou PNG válido."})
   return attrs
  def create(self,validated_data):
   upload=validated_data["file"]
@@ -334,6 +396,7 @@ class EmployeeAdmissionSerializer(serializers.ModelSerializer):
   if cpf:
    digits="".join(ch for ch in cpf if ch.isdigit())
    if len(digits)!=11: raise serializers.ValidationError({"cpf":"Informe um CPF com 11 dígitos."})
+   if not is_valid_cpf(digits): raise serializers.ValidationError({"cpf":"Informe um CPF válido."})
    attrs["cpf"]=digits
   docs=attrs.get("required_documents",getattr(self.instance,"required_documents",[]))
   allowed={"identity","address","education","contract","occupational","benefit"}

@@ -5,8 +5,15 @@ import dj_database_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "dev-only-change-before-deploy")
+DEFAULT_DEV_SECRET_KEY = "dev-only-change-before-deploy"
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", DEFAULT_DEV_SECRET_KEY)
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
+
+if not DEBUG and SECRET_KEY == DEFAULT_DEV_SECRET_KEY:
+    raise RuntimeError(
+        "DJANGO_SECRET_KEY não configurada. Defina um segredo longo e aleatório "
+        "(ou use DJANGO_DEBUG=true apenas em desenvolvimento local)."
+    )
 
 ALLOWED_HOSTS = [
     value.strip()
@@ -32,6 +39,9 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "false").lower() == "true"
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+# HSTS: ative em produção (ex.: 31536000) somente depois de validar o HTTPS em todos os subdomínios.
+SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "0"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv("DJANGO_HSTS_INCLUDE_SUBDOMAINS", "false").lower() == "true"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -110,7 +120,11 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_THROTTLE_RATES": {
         "time_clock": "30/minute",
+        "login": os.getenv("LOGIN_THROTTLE_RATE", "10/minute"),
     },
+    # Quantidade de proxies confiáveis à frente da aplicação (ex.: 1 no Render). Necessário para que o
+    # limite de tentativas de login identifique o IP real do cliente e não aceite X-Forwarded-For forjado.
+    "NUM_PROXIES": int(os.environ["DJANGO_NUM_PROXIES"]) if os.getenv("DJANGO_NUM_PROXIES") else None,
 }
 
 # Document storage: local (development/test) or private S3-compatible storage.
