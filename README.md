@@ -69,6 +69,8 @@ O frontend usa a variável `VITE_API_URL` como endereço-base da API. Nos builds
 | GET | `/api/companies/{id}/employees/?search=&active=&department=&unit=` | Listar colaboradores com filtros opcionais |
 | GET | `/api/companies/{id}/employees/export/` | Exportar colaboradores em CSV (RH/administrador/proprietário; registrada na auditoria) |
 | POST | `/api/companies/{id}/employees/import/` | Importar colaboradores por CSV: sem `confirm=true` só valida (pré-visualização); com `confirm=true` grava tudo ou nada, respeitando o limite do plano |
+| GET | `/api/companies/{id}/employees/import/template/` | Baixar o modelo de planilha de importação |
+| GET | `/api/companies/{id}/indicators/` | Indicadores de RH: headcount por departamento/unidade, admissões, desligamentos e turnover (12 meses) |
 | GET/PATCH | `/api/companies/{id}/departments/{pk}/` | Consultar, renomear ou inativar departamento |
 | GET/PATCH | `/api/companies/{id}/units/{pk}/` | Consultar, renomear ou inativar unidade |
 

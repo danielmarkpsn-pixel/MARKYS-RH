@@ -10,7 +10,8 @@ from django.core.management import call_command
 from django.utils import timezone
 from rest_framework.test import APIClient
 from .models import Company,CompanyMembership,Department,Employee,LeaveRecord,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,TimeEntry,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement,TimeBankAdjustment,CompanyUnit
-from . import validators
+from . import validators,indicators,importers
+from django.utils import timezone
 
 User=get_user_model()
 
@@ -1529,3 +1530,59 @@ class EmployeeNumberUniquenessTests(TestCase):
   first=Employee.objects.get(company=company,employee_number="77")
   same=client.patch(f"{url}{first.id}/",{"employee_number":"77","job_title":"Chefe"},format="json")
   self.assertEqual(same.status_code,200,same.data)
+
+
+class IndicatorCalculationTests(SimpleTestCase):
+ def test_turnover_rate(self):
+  self.assertEqual(indicators.turnover_rate(100,10,10),10.0)
+  self.assertEqual(indicators.turnover_rate(90,0,10),10.5)
+  self.assertIsNone(indicators.turnover_rate(0,0,0))
+ def test_tenure_months(self):
+  self.assertEqual(indicators.tenure_months(date(2025,3,10),date(2026,12,1)),20)
+  self.assertEqual(indicators.tenure_months(date(2026,12,15),date(2026,12,1)),0)
+
+
+class HrIndicatorsAndTemplateTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Indicadores",document="90909090000109",active_employee_limit=50)
+  self.hr=User.objects.create_user(username="rh-indicadores",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  self.client=APIClient(); self.client.force_authenticate(self.hr)
+  self.today=timezone.localdate()
+  fin=Department.objects.create(company=self.company,name="Financeiro")
+  ops=Department.objects.create(company=self.company,name="Operações")
+  recent=self.today-timedelta(days=60); old=self.today-timedelta(days=800)
+  Employee.objects.create(company=self.company,employee_number="1",full_name="A",department=fin,hire_date=recent)
+  Employee.objects.create(company=self.company,employee_number="2",full_name="B",department=fin,hire_date=old)
+  Employee.objects.create(company=self.company,employee_number="3",full_name="C",department=ops,hire_date=old)
+  Employee.objects.create(company=self.company,employee_number="4",full_name="D",hire_date=old)
+  gone=Employee.objects.create(company=self.company,employee_number="5",full_name="E",department=ops,hire_date=old,is_active=False)
+  EmployeeSeparation.objects.create(company=self.company,employee=gone,responsible=self.hr,status=EmployeeSeparation.Status.COMPLETED,termination_date=self.today-timedelta(days=30),checklist=[])
+  old_gone=Employee.objects.create(company=self.company,employee_number="6",full_name="F",hire_date=old,is_active=False)
+  EmployeeSeparation.objects.create(company=self.company,employee=old_gone,responsible=self.hr,status=EmployeeSeparation.Status.COMPLETED,termination_date=self.today-timedelta(days=700),checklist=[])
+ def test_indicators_values(self):
+  response=self.client.get(f"/api/companies/{self.company.id}/indicators/")
+  self.assertEqual(response.status_code,200,response.data)
+  data=response.data
+  self.assertEqual((data["active_total"],data["inactive_total"]),(4,2))
+  self.assertEqual((data["hires_12m"],data["separations_12m"]),(1,1))
+  # início estimado = 4 - 1 + 1 = 4; média 4; turnover = 1/4 = 25%
+  self.assertEqual(data["turnover_12m_percent"],25.0)
+  self.assertEqual({row["name"]:row["total"] for row in data["by_department"]},{"Financeiro":2,"Operações":1,"Sem departamento":1})
+  self.assertIsNotNone(data["average_tenure_months"])
+ def test_indicators_are_restricted_and_scoped(self):
+  manager=User.objects.create_user(username="gestor-indicadores",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.client.get(f"/api/companies/{self.company.id}/indicators/").status_code,403)
+  outsider=User.objects.create_user(username="rh-indicadores-outro",password="SenhaForte!2026")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.client.get(f"/api/companies/{self.company.id}/indicators/").status_code,404)
+ def test_import_template_is_importable(self):
+  response=self.client.get(f"/api/companies/{self.company.id}/employees/import/template/")
+  self.assertEqual(response.status_code,200)
+  self.assertIn("attachment",response["Content-Disposition"])
+  rows,error=importers.read_employee_rows(response.content)
+  self.assertIsNone(error)
+  self.assertEqual(rows[0]["data"]["full_name"],"Maria da Silva")
+  self.assertEqual(rows[0]["errors"],{})

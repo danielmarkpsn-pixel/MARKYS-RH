@@ -19,6 +19,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from .permissions import CompanyStaffAccess
 from .validators import csv_safe,format_cpf,only_digits
 from .importers import read_employee_rows
+from .indicators import turnover_rate,tenure_months
 from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
 from .services.hr_notifications import refresh_company_hr_notifications
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer,EmployeeTrainingSerializer,EmployeeTrainingRequirementSerializer
@@ -322,6 +323,58 @@ def employee_import_csv(request,company_id):
   write_audit_event(request,company,"employee.imported","employee",f"{len(valid_rows)} colaboradores importados por planilha CSV.",metadata={"count":len(valid_rows)})
  summary.update({"confirmed":True,"created":len(valid_rows)})
  return Response(summary,status=201)
+
+
+@api_view(["GET"])
+@permission_classes([CompanyStaffAccess])
+def employee_import_template(request,company_id):
+ """Modelo de planilha para a importação de colaboradores."""
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem importar colaboradores.")
+ response=HttpResponse(content_type="text/csv; charset=utf-8")
+ response["Content-Disposition"]='attachment; filename="modelo-importacao-colaboradores.csv"'
+ response.write("\ufeff")
+ writer=csv.writer(response,delimiter=";")
+ writer.writerow(["Matrícula","Nome","CPF","E-mail","Cargo","Departamento","Unidade","Admissão","Nascimento","Jornada semanal (h)"])
+ writer.writerow(["0001","Maria da Silva","529.982.247-25","maria@empresa.com.br","Analista de RH","Recursos Humanos","Matriz","10/03/2025","15/08/1992","44,00"])
+ return response
+
+
+@api_view(["GET"])
+@permission_classes([CompanyStaffAccess])
+def hr_indicators(request,company_id):
+ """Indicadores de RH: headcount por departamento/unidade, admissões, desligamentos e turnover (12 meses)."""
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem ver os indicadores.")
+ company=membership.company
+ today=timezone.localdate()
+ try: window_start=today.replace(year=today.year-1)
+ except ValueError: window_start=today.replace(year=today.year-1,day=28)
+ active=Employee.objects.filter(company=company,is_active=True)
+ active_total=active.count()
+ hires=Employee.objects.filter(company=company,hire_date__gt=window_start,hire_date__lte=today).count()
+ separations=EmployeeSeparation.objects.filter(company=company,status=EmployeeSeparation.Status.COMPLETED).filter(
+  models.Q(termination_date__gt=window_start,termination_date__lte=today)|models.Q(termination_date__isnull=True,completed_at__date__gt=window_start,completed_at__date__lte=today)).count()
+ def grouped(field):
+  rows=active.values(f"{field}__name").annotate(total=models.Count("id")).order_by("-total",f"{field}__name")
+  return [{"name":row[f"{field}__name"] or "Sem "+("departamento" if field=="department" else "unidade"),"total":row["total"]} for row in rows]
+ hire_dates=list(active.exclude(hire_date__isnull=True).values_list("hire_date",flat=True))
+ average_tenure=round(sum(tenure_months(item,today) for item in hire_dates)/len(hire_dates),1) if hire_dates else None
+ return Response({
+  "as_of":today.isoformat(),
+  "window_start":window_start.isoformat(),
+  "active_total":active_total,
+  "inactive_total":Employee.objects.filter(company=company,is_active=False).count(),
+  "plan_limit":company.active_employee_limit,
+  "hires_12m":hires,
+  "separations_12m":separations,
+  "turnover_12m_percent":turnover_rate(active_total,hires,separations),
+  "average_tenure_months":average_tenure,
+  "by_department":grouped("department"),
+  "by_unit":grouped("unit"),
+ })
 
 
 class LeaveRecordListCreateView(TenantListCreateView):
