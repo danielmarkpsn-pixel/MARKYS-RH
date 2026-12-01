@@ -1398,10 +1398,13 @@ class PlainEmployeeRoleAccessTests(TestCase):
  def test_hr_access_is_unchanged(self):
   client=APIClient(); client.force_authenticate(self.hr)
   self.assertEqual(client.get(f"/api/companies/{self.company.id}/employees/").status_code,200)
- def test_user_without_membership_still_gets_404(self):
+ def test_user_without_membership_sees_no_data(self):
   stranger=User.objects.create_user(username="estranho-perfis",password="SenhaForte!2026")
   client=APIClient(); client.force_authenticate(stranger)
-  self.assertEqual(client.get(f"/api/companies/{self.company.id}/employees/").status_code,404)
+  listed=client.get(f"/api/companies/{self.company.id}/employees/")
+  self.assertEqual(listed.status_code,200)
+  self.assertEqual(len(listed.data),0)
+  self.assertEqual(client.get(f"/api/companies/{self.company.id}/employees/export/").status_code,404)
 
 
 class LoginThrottleTests(TestCase):
