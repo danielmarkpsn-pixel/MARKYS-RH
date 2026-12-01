@@ -1445,3 +1445,87 @@ class DocumentSignatureTests(TestCase):
  def test_png_declared_as_pdf_is_rejected(self):
   self.assertEqual(self.upload(b"\x89PNG\r\n\x1a\n png").status_code,400)
 
+
+
+class EmployeeCsvImportTests(TestCase):
+ def setUp(self):
+  self.company=Company.objects.create(name="Empresa Importa",document="70707070000107",active_employee_limit=5)
+  self.hr=User.objects.create_user(username="rh-importa",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=self.hr,role="hr")
+  Department.objects.create(company=self.company,name="Financeiro")
+  self.client=APIClient(); self.client.force_authenticate(self.hr)
+  self.url=f"/api/companies/{self.company.id}/employees/import/"
+ def send(self,text,confirm=False,encoding="utf-8-sig"):
+  payload={"file":SimpleUploadedFile("colaboradores.csv",text.encode(encoding),content_type="text/csv")}
+  if confirm: payload["confirm"]="true"
+  return self.client.post(self.url,payload,format="multipart")
+ HEADER="Matrícula;Nome;CPF;Cargo;Departamento;Admissão;Jornada semanal (h)\n"
+ def test_preview_validates_without_saving(self):
+  response=self.send(self.HEADER+"1;Ana Souza;529.982.247-25;Analista;Financeiro;10/03/2025;44,00\n2;Bruno Lima;;Auxiliar;;01/02/2025;40\n")
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual((response.data["total"],response.data["valid"],response.data["invalid"]),(2,2,0))
+  self.assertFalse(response.data["confirmed"])
+  self.assertEqual(Employee.objects.filter(company=self.company).count(),0)
+ def test_confirm_creates_employees_schedule_and_audit(self):
+  response=self.send(self.HEADER+"1;Ana Souza;529.982.247-25;Analista;Financeiro;10/03/2025;44,00\n",confirm=True)
+  self.assertEqual(response.status_code,201,response.data)
+  employee=Employee.objects.get(company=self.company,employee_number="1")
+  self.assertEqual(employee.cpf,"52998224725")
+  self.assertEqual(employee.department.name,"Financeiro")
+  self.assertEqual(str(employee.weekly_hours),"44.00")
+  self.assertTrue(AuditEvent.objects.filter(company=self.company,action="employee.imported").exists())
+ def test_rows_with_errors_block_confirmation_and_nothing_is_saved(self):
+  text=self.HEADER+"1;Ana;529.982.247-25;;Financeiro;10/03/2025;40\n2;Bruno;111.111.111-11;;Inexistente;10/03/2025;40\n3;Carla;;;;31/02/2025;40\n"
+  preview=self.send(text)
+  self.assertEqual(preview.data["invalid"],2)
+  lines={item["line"]:item["errors"] for item in preview.data["errors"]}
+  self.assertIn("cpf",lines[3]); self.assertIn("department",lines[3]); self.assertIn("hire_date",lines[4])
+  blocked=self.send(text,confirm=True)
+  self.assertEqual(blocked.status_code,400)
+  self.assertEqual(Employee.objects.filter(company=self.company).count(),0)
+ def test_duplicates_in_file_and_in_database_are_reported(self):
+  Employee.objects.create(company=self.company,employee_number="9",full_name="Já Existe",cpf="11144477735")
+  text=self.HEADER+"1;Ana;529.982.247-25;;;;40\n1;Ana Repetida;;;;;40\n9;Outro;;;;;40\n5;Cpf Banco;111.444.777-35;;;;40\n6;Cpf Arquivo;529.982.247-25;;;;40\n"
+  errors={item["line"]:item["errors"] for item in self.send(text).data["errors"]}
+  self.assertIn("employee_number",errors[3]); self.assertIn("employee_number",errors[4])
+  self.assertIn("cpf",errors[5]); self.assertIn("cpf",errors[6])
+  self.assertNotIn(2,errors)
+ def test_plan_limit_blocks_import(self):
+  for number in range(4): Employee.objects.create(company=self.company,employee_number=f"L-{number}",full_name=f"Ativo {number}")
+  text=self.HEADER+"1;Ana;;;;;40\n2;Bruno;;;;;40\n"
+  preview=self.send(text)
+  self.assertIn("plano",preview.data["limit_error"])
+  self.assertEqual(self.send(text,confirm=True).status_code,400)
+  self.assertEqual(Employee.objects.filter(company=self.company).count(),4)
+ def test_file_level_errors(self):
+  self.assertEqual(self.send("Nome;Cargo\nAna;x\n").status_code,400)
+  self.assertEqual(self.client.post(self.url,{},format="multipart").status_code,400)
+ def test_latin1_and_comma_delimited_files_are_accepted(self):
+  response=self.send("matricula,nome\n1,José da Conceição\n",confirm=True,encoding="latin-1")
+  self.assertEqual(response.status_code,201,response.data)
+  self.assertEqual(Employee.objects.get(company=self.company,employee_number="1").full_name,"José da Conceição")
+ def test_import_is_restricted_by_role_and_company(self):
+  manager=User.objects.create_user(username="gestor-importa",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=self.company,user=manager,role="manager")
+  self.client.force_authenticate(manager)
+  self.assertEqual(self.send(self.HEADER+"1;Ana;;;;;40\n").status_code,403)
+  outsider=User.objects.create_user(username="rh-importa-outro",password="SenhaForte!2026")
+  self.client.force_authenticate(outsider)
+  self.assertEqual(self.send(self.HEADER+"1;Ana;;;;;40\n").status_code,404)
+
+
+class EmployeeNumberUniquenessTests(TestCase):
+ def test_duplicate_employee_number_returns_400_not_500(self):
+  company=Company.objects.create(name="Empresa Matrícula",document="80808080000108")
+  hr=User.objects.create_user(username="rh-matricula",password="SenhaForte!2026")
+  CompanyMembership.objects.create(company=company,user=hr,role="hr")
+  client=APIClient(); client.force_authenticate(hr)
+  url=f"/api/companies/{company.id}/employees/"
+  payload={"employee_number":"77","full_name":"Primeiro","weekly_hours":"40.00"}
+  self.assertEqual(client.post(url,payload,format="json").status_code,201)
+  duplicate=client.post(url,dict(payload,full_name="Segundo"),format="json")
+  self.assertEqual(duplicate.status_code,400)
+  self.assertIn("employee_number",duplicate.data)
+  first=Employee.objects.get(company=company,employee_number="77")
+  same=client.patch(f"{url}{first.id}/",{"employee_number":"77","job_title":"Chefe"},format="json")
+  self.assertEqual(same.status_code,200,same.data)

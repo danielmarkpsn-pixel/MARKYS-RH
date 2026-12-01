@@ -17,7 +17,8 @@ from rest_framework.parsers import MultiPartParser,FormParser
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.views import TokenObtainPairView
 from .permissions import CompanyStaffAccess
-from .validators import csv_safe,format_cpf
+from .validators import csv_safe,format_cpf,only_digits
+from .importers import read_employee_rows
 from .models import Company,CompanyMembership,CompanyUnit,Department,Employee,LeaveRecord,TimeEntry,AttendanceClosure,TimeBankAdjustment,WorkSchedule,EmployeeScheduleAssignment,VacationPeriod,AttendanceReview,AuditEvent,HRNotification,EmployeeDocument,EmployeeAdmission,EmployeeSeparation,EmployeeSeparationSignature,EmployeeTraining,EmployeeTrainingRequirement
 from .services.hr_notifications import refresh_company_hr_notifications
 from .serializers import MembershipSerializer,CompanyUnitSerializer,DepartmentSerializer,EmployeeSerializer,CompanyRegistrationSerializer,LeaveRecordSerializer,TimeEntrySerializer,TimeBankAdjustmentSerializer,WorkScheduleSerializer,EmployeeScheduleAssignmentSerializer,VacationPeriodSerializer,EmployeeDocumentSerializer,EmployeeAdmissionSerializer,EmployeeSeparationSerializer,EmployeeTrainingSerializer,EmployeeTrainingRequirementSerializer
@@ -259,6 +260,68 @@ def employee_export_csv(request,company_id):
   count+=1
  write_audit_event(request,membership.company,"employee.exported","employee",f"Lista de colaboradores exportada em CSV ({count} registros).",metadata={"count":count,"filters":{key:value for key,value in request.query_params.items() if key in ("search","active","department","unit")}})
  return response
+
+
+@api_view(["POST"])
+@permission_classes([CompanyStaffAccess])
+@parser_classes([MultiPartParser,FormParser])
+def employee_import_csv(request,company_id):
+ """Importa colaboradores de uma planilha CSV.
+
+ Sem `confirm=true` apenas valida e devolve a pré-visualização (nada é gravado). Com `confirm=true`
+ grava tudo de uma vez ou nada: qualquer linha com erro, ou estouro do limite do plano, cancela a importação.
+ """
+ membership=get_object_or_404(CompanyMembership.objects.select_related("company"),company_id=company_id,user=request.user,is_active=True,company__status=Company.Status.ACTIVE)
+ if membership.role not in ["owner","admin","hr"]:
+  raise PermissionDenied("Somente RH, administradores e proprietários podem importar colaboradores.")
+ upload=request.FILES.get("file")
+ if not upload: raise ValidationError({"file":"Envie a planilha CSV."})
+ confirm=str(request.data.get("confirm","")).lower()=="true"
+ rows,file_error=read_employee_rows(upload.read())
+ if file_error: raise ValidationError({"file":file_error})
+ departments={item.name.lower():item.id for item in Department.objects.filter(company=membership.company,is_active=True)}
+ units={item.name.lower():item.id for item in CompanyUnit.objects.filter(company=membership.company,is_active=True)}
+ seen_numbers={};seen_cpfs={}
+ report=[];valid_rows=[]
+ for row in rows:
+  data=dict(row["data"]);errors=dict(row["errors"])
+  for field,catalog,label in (("department",departments,"Departamento"),("unit",units,"Unidade")):
+   name=data.pop(field,None)
+   if name:
+    found=catalog.get(name.lower())
+    if found is None: errors[field]=f"{label} não cadastrado(a): {name}."
+    else: data[field]=found
+  number=data.get("employee_number","").strip()
+  if number:
+   if number in seen_numbers: errors["employee_number"]=f"Matrícula repetida na planilha (linha {seen_numbers[number]})."
+   else: seen_numbers[number]=row["line"]
+  digits=only_digits(data.get("cpf",""))
+  if digits:
+   if digits in seen_cpfs: errors["cpf"]=f"CPF repetido na planilha (linha {seen_cpfs[digits]})."
+   else: seen_cpfs[digits]=row["line"]
+  serializer=EmployeeSerializer(data=data,context={"company_id":membership.company_id,"can_view_cpf":True})
+  if not serializer.is_valid():
+   for field,messages in serializer.errors.items(): errors.setdefault(field,str(messages[0]) if isinstance(messages,list) else str(messages))
+  if errors: report.append({"line":row["line"],"errors":errors})
+  else: valid_rows.append(serializer)
+ active_count=Employee.objects.filter(company=membership.company,is_active=True).count()
+ limit_error=None
+ if active_count+len(rows)>membership.company.active_employee_limit:
+  limit_error=f"O plano {membership.company.plan_code.upper()} permite até {membership.company.active_employee_limit} colaboradores ativos; a importação levaria a {active_count+len(rows)}."
+ summary={"total":len(rows),"valid":len(valid_rows),"invalid":len(report),"errors":report,"limit_error":limit_error,"confirmed":False,"created":0}
+ if not confirm: return Response(summary)
+ if report or limit_error: return Response(summary,status=400)
+ with transaction.atomic():
+  company=Company.objects.select_for_update().get(pk=membership.company_id)
+  if Employee.objects.filter(company=company,is_active=True).count()+len(valid_rows)>company.active_employee_limit:
+   summary["limit_error"]="O limite do plano foi atingido durante a importação."
+   return Response(summary,status=400)
+  for serializer in valid_rows:
+   employee=serializer.save(company=company)
+   record_employee_schedule(employee,request.user)
+  write_audit_event(request,company,"employee.imported","employee",f"{len(valid_rows)} colaboradores importados por planilha CSV.",metadata={"count":len(valid_rows)})
+ summary.update({"confirmed":True,"created":len(valid_rows)})
+ return Response(summary,status=201)
 
 
 class LeaveRecordListCreateView(TenantListCreateView):

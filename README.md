@@ -68,6 +68,7 @@ O frontend usa a variável `VITE_API_URL` como endereço-base da API. Nos builds
 | GET | `/api/health/` | Verificar aplicação e conexão com banco |
 | GET | `/api/companies/{id}/employees/?search=&active=&department=&unit=` | Listar colaboradores com filtros opcionais |
 | GET | `/api/companies/{id}/employees/export/` | Exportar colaboradores em CSV (RH/administrador/proprietário; registrada na auditoria) |
+| POST | `/api/companies/{id}/employees/import/` | Importar colaboradores por CSV: sem `confirm=true` só valida (pré-visualização); com `confirm=true` grava tudo ou nada, respeitando o limite do plano |
 | GET/PATCH | `/api/companies/{id}/departments/{pk}/` | Consultar, renomear ou inativar departamento |
 | GET/PATCH | `/api/companies/{id}/units/{pk}/` | Consultar, renomear ou inativar unidade |
 

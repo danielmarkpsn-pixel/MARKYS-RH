@@ -86,6 +86,14 @@ class EmployeeSerializer(serializers.ModelSerializer):
    raise serializers.ValidationError({"department":"O departamento não pertence a esta empresa."})
   if work_schedule and work_schedule.company_id!=company_id:
    raise serializers.ValidationError({"work_schedule":"A escala não pertence a esta empresa."})
+  number=attrs.get("employee_number")
+  if number is not None:
+   number=number.strip()
+   attrs["employee_number"]=number
+   duplicated_number=Employee.objects.filter(company_id=company_id,employee_number=number)
+   if self.instance: duplicated_number=duplicated_number.exclude(pk=self.instance.pk)
+   if duplicated_number.exists():
+    raise serializers.ValidationError({"employee_number":"Já existe colaborador com esta matrícula nesta empresa."})
   cpf=attrs.get("cpf")
   if cpf:
    digits=only_digits(cpf)

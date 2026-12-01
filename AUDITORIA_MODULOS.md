@@ -69,12 +69,14 @@ Revisão estática; os testes novos foram escritos mas **não foram executados**
 - Cadastro: CPF do colaborador (validado, único por empresa, transferido da admissão); validação de CPF/CNPJ por dígitos verificadores no provisionamento de empresas e nas admissões.
 - Estrutura: edição e inativação de departamentos e unidades com validação de vínculos; nomes de escalas, departamentos e unidades duplicados passam a retornar erro 400 em vez de erro de banco.
 - Colaboradores: filtros `search`, `active`, `department` e `unit` e exportação CSV.
+- Importação de colaboradores por CSV (até 500 linhas/1 MB; colunas Matrícula e Nome obrigatórias; aceita `;` ou `,`, UTF-8 ou Latin-1, datas dd/mm/aaaa): pré-visualização, validação linha a linha (CPF, duplicidades na planilha e no banco, departamento/unidade cadastrados, limite do plano) e gravação atômica.
+- Correção: matrícula duplicada retornava erro 500; agora retorna 400 com mensagem.
 - Documentos: conferência da assinatura do arquivo (PDF/JPG/PNG).
 
 ### Ainda pendente (próximas prioridades de mercado)
 
 1. Interface para editar/inativar departamentos e unidades e painel com indicadores (turnover, headcount por departamento).
-2. Importação de colaboradores em lote (CSV) respeitando o limite do plano.
+2. Modelo de planilha para download e criação automática de departamentos/unidades na importação.
 3. Regras de férias da CLT (carência, fracionamento) após validação jurídica.
 4. Cobrança/assinatura, recuperação de senha, MFA e cobertura de auditoria completa.
 5. Armazenamento persistente (R2/S3) em produção e canal externo de notificações (e-mail).
