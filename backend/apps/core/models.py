@@ -49,6 +49,7 @@ class Employee(models.Model):
  department=models.ForeignKey(Department,on_delete=models.PROTECT,null=True,blank=True,related_name="employees")
  employee_number=models.CharField(max_length=30)
  full_name=models.CharField(max_length=180)
+ cpf=models.CharField(max_length=14,blank=True)
  email=models.EmailField(blank=True)
  job_title=models.CharField(max_length=120,blank=True)
  birth_date=models.DateField(null=True,blank=True)
@@ -157,7 +158,7 @@ class TimeBankAdjustment(models.Model):
  created_at=models.DateTimeField(auto_now_add=True)
  class Meta:
   ordering=["-adjustment_date","employee__full_name"]
- def __str__(self): return f"{self.employee.full_name} - {this.minutes} min - {this.adjustment_date}"
+ def __str__(self): return f"{self.employee.full_name} - {self.minutes} min - {self.adjustment_date}"
 
 
 class WorkSchedule(models.Model):

@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import EmployeeTrainingListCreateView,EmployeeTrainingDetailView,EmployeeTrainingDocumentListCreateView,EmployeeTrainingRequirementListCreateView,EmployeeTrainingRequirementDetailView,employee_training_compliance_matrix,EmployeeSeparationDocumentListCreateView,EmployeeSeparationListCreateView,EmployeeSeparationDetailView,approve_employee_separation,complete_employee_separation,employee_separation_history,employee_separation_final_report,sign_employee_separation,EmployeeAdmissionListCreateView,EmployeeAdmissionDetailView,EmployeeAdmissionDocumentListCreateView,employee_admission_history,finalize_employee_admission,EmployeeDocumentListCreateView,EmployeeDocumentDetailView,employee_document_download,company_hr_notifications,company_audit_events,attendance_daily_summary,attendance_monthly_summary,employee_attendance_monthly_detail,employee_attendance_monthly_review,TimeBankAdjustmentListCreateView,WorkScheduleListCreateView,EmployeeScheduleHistoryView,MyCompaniesView,CompanyUnitListCreateView,DepartmentListCreateView,EmployeeListCreateView,EmployeeDetailView,LeaveRecordListCreateView,LeaveRecordDetailView,EmployeeLeaveHistoryView,TimeEntryListCreateView,employee_time_clock,employee_time_entry_photo,VacationPeriodListCreateView,VacationPeriodDetailView
+from .views import CompanyUnitDetailView,DepartmentDetailView,employee_export_csv,employee_import_csv,employee_import_template,hr_indicators,EmployeeTrainingListCreateView,EmployeeTrainingDetailView,EmployeeTrainingDocumentListCreateView,EmployeeTrainingRequirementListCreateView,EmployeeTrainingRequirementDetailView,employee_training_compliance_matrix,EmployeeSeparationDocumentListCreateView,EmployeeSeparationListCreateView,EmployeeSeparationDetailView,approve_employee_separation,complete_employee_separation,employee_separation_history,employee_separation_final_report,sign_employee_separation,EmployeeAdmissionListCreateView,EmployeeAdmissionDetailView,EmployeeAdmissionDocumentListCreateView,employee_admission_history,finalize_employee_admission,EmployeeDocumentListCreateView,EmployeeDocumentDetailView,employee_document_download,company_hr_notifications,company_audit_events,attendance_daily_summary,attendance_monthly_summary,employee_attendance_monthly_detail,employee_attendance_monthly_review,TimeBankAdjustmentListCreateView,WorkScheduleListCreateView,EmployeeScheduleHistoryView,MyCompaniesView,CompanyUnitListCreateView,DepartmentListCreateView,EmployeeListCreateView,EmployeeDetailView,LeaveRecordListCreateView,LeaveRecordDetailView,EmployeeLeaveHistoryView,TimeEntryListCreateView,employee_time_clock,employee_time_entry_photo,VacationPeriodListCreateView,VacationPeriodDetailView
 urlpatterns=[
  path("companies/<int:company_id>/training-requirements/",EmployeeTrainingRequirementListCreateView.as_view()),
  path("companies/<int:company_id>/training-requirements/<int:pk>/",EmployeeTrainingRequirementDetailView.as_view()),
@@ -27,7 +27,13 @@ urlpatterns=[
  path("companies/<int:company_id>/audit/events/",company_audit_events),
  path("me/companies/",MyCompaniesView.as_view()),
  path("companies/<int:company_id>/units/",CompanyUnitListCreateView.as_view()),
+ path("companies/<int:company_id>/units/<int:pk>/",CompanyUnitDetailView.as_view()),
  path("companies/<int:company_id>/departments/",DepartmentListCreateView.as_view()),
+ path("companies/<int:company_id>/departments/<int:pk>/",DepartmentDetailView.as_view()),
+ path("companies/<int:company_id>/employees/export/",employee_export_csv),
+ path("companies/<int:company_id>/employees/import/",employee_import_csv),
+ path("companies/<int:company_id>/employees/import/template/",employee_import_template),
+ path("companies/<int:company_id>/indicators/",hr_indicators),
  path("companies/<int:company_id>/employees/",EmployeeListCreateView.as_view()),
  path("companies/<int:company_id>/employees/<int:pk>/",EmployeeDetailView.as_view()),
  path("companies/<int:company_id>/employees/<int:employee_id>/leave-history/",EmployeeLeaveHistoryView.as_view()),
